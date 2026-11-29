@@ -1,0 +1,10 @@
+{
+  "name": "shoronpo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run_tests.ps1",
+    "test:node": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:backup": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run_tests.ps1 -BackupOnly"
+  }
+}

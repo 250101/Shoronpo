@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Shoronpo · Planificación del obrador</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js" defer></script>
+  <script src="../../runtime-config.js" defer></script>
+  <!-- Lector de Excel: se ejecuta en el navegador, los archivos no se envían a ningún servidor. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+  <script src="engine.js" defer></script>
+  <script src="excel-data.js" defer></script>
+  <script src="data.js" defer></script>
+  <script src="persistence.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="planning-gate" id="planningGate" hidden>
+    <div class="planning-gate-card">
+      <h1>No se pudo abrir Producción</h1>
+      <p id="planningGateMessage">Iniciá sesión en Shoronpo para continuar.</p>
+      <a class="primary gate-link" href="../../">Ir a Shoronpo</a>
+    </div>
+  </div>
+  <a class="skip-link" href="#main">Saltar al contenido</a>
+  <header class="topbar">
+    <a class="brand brand-link" href="../../" title="Volver a Inventario"><strong>Shoronpo</strong><span aria-hidden="true"></span><small>Producción</small></a>
+    <nav class="main-nav" aria-label="Secciones">
+      <button type="button" data-go="consumo"><span class="nav-num">1</span>Consumo</button>
+      <button type="button" class="active" data-go="plan"><span class="nav-num">2</span>Plan semanal<i class="nav-badge" id="navPlan"></i></button>
+      <button type="button" data-go="dia"><span class="nav-num">3</span>Día de producción</button>
+      <span class="nav-sep" aria-hidden="true"></span>
+      <button type="button" data-go="incidencias">Incidencias<i class="nav-badge" id="navIncidents"></i></button>
+      <button type="button" data-go="maestro">Maestro<i class="nav-badge" id="navMaster"></i></button>
+    </nav>
+    <div class="topbar-right">
+      <button type="button" class="ghost-light" id="undoBtn" data-action="undo" disabled>↶ Deshacer</button>
+      <button type="button" class="ghost-light" data-action="reload-data">Recargar</button>
+      <span id="planningIdentity" class="planning-identity"></span>
+      <button type="button" id="persistStatus" class="persist-status persist-loading" data-action="retry-save" title="Estado del guardado">Conectando…</button>
+    </div>
+  </header>
+
+  <div class="back-bar" id="backBar" hidden></div>
+
+  <main id="main" tabindex="-1">
+    <!-- ================= 1 · CONSUMO ================= -->
+    <section class="view" id="view-consumo" aria-labelledby="consumoTitle">
+      <div class="mod-head"><div><p class="eyebrow">Módulo 1 · Lo que piden Rizal y Sants</p><h1 id="consumoTitle">Consumo</h1></div></div>
+      <nav class="steps" id="consumoSteps" aria-label="Pasos de consumo"></nav>
+      <div id="salesBody"></div>
+      <div id="salesImportStatic" hidden>
+        <div class="upload-layout">
+          <div class="card">
+            <label class="field"><span>Fecha de los pedidos</span><input id="importDate" type="date"></label>
+            <div id="importDateInfo" aria-live="polite"></div>
+            <div class="drop-zone" id="dropZone">
+              <div class="upload-mark" aria-hidden="true">↑</div>
+              <h2>Arrastrá aquí el Excel o CSV</h2>
+              <p>Columnas: Restaurante, Producto, Unidad y Cantidad.</p>
+              <label class="secondary file-button">Elegir archivo<input id="salesFile" type="file" accept=".csv,.xlsx,.xls,.txt"></label>
+              <button class="text-button" type="button" data-action="sample-import">Probar con un archivo de ejemplo</button>
+              <small>El archivo se lee en este navegador. No se envía a ningún servidor ni se guarda.</small>
+            </div>
+          </div>
+          <aside class="card"><h2>Últimas cargas</h2><div id="importHistory"></div></aside>
+        </div>
+        <div id="importReview"></div>
+      </div>
+      <div class="step-foot" id="consumoFoot"></div>
+    </section>
+
+    <!-- ================= 2 · PLAN SEMANAL ================= -->
+    <section class="view active" id="view-plan" aria-labelledby="planTitle">
+      <div class="mod-head">
+        <div class="date-nav">
+          <button type="button" class="icon-button" data-action="week-prev" aria-label="Semana anterior">‹</button>
+          <div><p class="eyebrow" id="planEyebrow">Módulo 2 · Plan semanal</p><h1 id="planTitle">Semana</h1></div>
+          <button type="button" class="icon-button" data-action="week-next" aria-label="Semana siguiente">›</button>
+          <button type="button" class="text-button" data-action="week-today">Esta semana</button>
+        </div>
+        <button type="button" class="primary" data-action="new-task" data-kind="produccion">+ Producción</button>
+      </div>
+      <nav class="steps" id="planSteps" aria-label="Pasos del plan semanal"></nav>
+      <div id="planFilters" hidden>
+        <div class="cal-filters">
+          <label>Persona<select id="fPerson"></select></label>
+          <label>Elaborado<select id="fProduct"></select></label>
+          <label>Categoría<select id="fCategory"></select></label>
+          <label>Proveedor<select id="fSupplier"></select></label>
+          <button type="button" class="text-button" data-action="filters-clear">Quitar filtros</button>
+        </div>
+        <div class="legend scroll-x" id="calLegend"></div>
+      </div>
+      <div id="calSummary"></div>
+      <div id="calBody"></div>
+      <div class="step-foot" id="planFoot"></div>
+    </section>
+
+    <!-- ================= 3 · DÍA DE PRODUCCIÓN ================= -->
+    <section class="view" id="view-dia" aria-labelledby="dayTitle">
+      <div class="mod-head">
+        <div class="date-nav">
+          <button type="button" class="icon-button" data-action="day-prev" aria-label="Día anterior">‹</button>
+          <div><p class="eyebrow" id="dayEyebrow">Módulo 3 · Día de producción</p><h1 id="dayTitle">Día</h1></div>
+          <button type="button" class="icon-button" data-action="day-next" aria-label="Día siguiente">›</button>
+          <button type="button" class="text-button" data-action="day-today">Hoy</button>
+        </div>
+        <div id="dayState"></div>
+      </div>
+      <nav class="steps" id="diaSteps" aria-label="Pasos del día"></nav>
+      <div id="daySummary"></div>
+      <div id="dayBody"></div>
+      <div class="step-foot" id="diaFoot"></div>
+    </section>
+
+    <!-- ================= MAESTRO ================= -->
+    <section class="view" id="view-maestro" aria-labelledby="masterTitle">
+      <div class="page-heading"><div><p class="eyebrow">El Excel madre, convertido en fichas</p><h1 id="masterTitle">Maestro del obrador</h1><p>Elaborados, tiempos por fase, consumo, caducidades, plantillas de temporada, materias primas, proveedores y personas. Lo que cambies acá se usa al instante en el calendario.</p></div></div>
+      <div id="masterAlerts" class="alert-strip"></div>
+      <div class="tabs scroll-x" role="tablist" aria-label="Maestro">
+        <button type="button" role="tab" data-master-tab="elaborados" class="active">Elaborados</button>
+        <button type="button" role="tab" data-master-tab="plantillas">Plantillas de temporada</button>
+        <button type="button" role="tab" data-master-tab="materias">Materias primas</button>
+        <button type="button" role="tab" data-master-tab="proveedores">Proveedores</button>
+        <button type="button" role="tab" data-master-tab="personas">Personas</button>
+        <button type="button" role="tab" data-master-tab="planilla">Vista planilla</button>
+      </div>
+      <div class="toolbar" id="masterToolbar">
+        <label class="search-field">Buscar<input id="masterSearch" type="search" placeholder="Nombre, categoría, materia prima…"></label>
+        <label>Categoría<select id="masterCategory"></select></label>
+        <label>Frecuencia<select id="masterFrequency"></select></label>
+        <label>Validación<select id="masterValidation"><option value="">Todas</option><option>Validado</option><option>Revisar</option><option>Borrador</option></select></label>
+        <label class="check-field"><input id="masterOnlyAlerts" type="checkbox"> Solo con alertas</label>
+        <button type="button" class="primary" id="masterAdd" data-action="master-add">Añadir</button>
+      </div>
+      <div id="masterBody"></div>
+    </section>
+
+    <!-- ================= INCIDENCIAS ================= -->
+    <section class="view" id="view-incidencias" aria-labelledby="incTitle">
+      <div class="page-heading"><div><p class="eyebrow">Ejecución → incidencias</p><h1 id="incTitle">Incidencias por tarea</h1><p>Cada incidencia queda unida a la tarea donde ocurrió, con su seguimiento.</p></div><button type="button" class="primary" data-action="new-incident">Registrar incidencia</button></div>
+      <div id="incSummary" class="kpi-row"></div>
+      <div class="toolbar">
+        <label class="search-field">Buscar<input id="incSearch" type="search" placeholder="Ej. huevos"></label>
+        <label>Estado<select id="incStatus"></select></label>
+        <label>Severidad<select id="incSeverity"></select></label>
+        <label>Tipo<select id="incType"></select></label>
+        <label>Desde<input id="incFrom" type="date"></label>
+        <label>Hasta<input id="incTo" type="date"></label>
+        <button type="button" class="text-button" data-action="inc-clear">Quitar filtros</button>
+      </div>
+      <div id="incList" class="stack-list"></div>
+    </section>
+
+  </main>
+
+  <aside class="drawer" id="drawer" aria-labelledby="drawerTitle" hidden>
+    <div class="drawer-head"><div><p class="eyebrow" id="drawerEyebrow"></p><h2 id="drawerTitle"></h2></div><button type="button" class="icon-button" data-action="drawer-close" aria-label="Cerrar panel">×</button></div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <form class="modal" id="modalForm" role="dialog" aria-modal="true" aria-labelledby="modalTitle" novalidate>
+      <div class="modal-head"><div><p class="eyebrow" id="modalEyebrow"></p><h2 id="modalTitle"></h2></div><button class="icon-button" type="button" data-action="modal-close" aria-label="Cerrar">×</button></div>
+      <div class="modal-body" id="modalFields"></div>
+      <p class="form-error" id="modalError" role="alert"></p>
+      <div class="modal-actions"><button class="secondary" type="button" id="modalCancel" data-action="modal-close">Cancelar</button><button class="primary" type="submit" id="modalSubmit">Guardar</button></div>
+    </form>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

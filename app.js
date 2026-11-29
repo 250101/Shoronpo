@@ -196,7 +196,7 @@ function resetDashboard(){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-executive').classList.add('active');
   document.querySelectorAll('.nav-tab').forEach(t=>t.classList.remove('active'));
-  document.querySelector('.nav-tab').classList.add('active');
+  document.querySelector('.nav-tab[data-view="executive"]').classList.add('active');
   renderHistPreview();
   if(historico.quincenas&&historico.quincenas.length) renderHistOnly();
   showNotice('Inventario limpiado. El histórico sigue disponible.','inf');
