@@ -62,9 +62,22 @@
     state.daily_sales_imports = [];
     state.daily_sales_rows = [];
     state.daily_closures = [];
+    state.warehouse_movements = [];
     state.product_recipes = [];
     state.master_products.forEach((product) => { product.stock = 0; });
     state.materials.forEach((material) => { material.availability = 'ok'; });
+    return state;
+  }
+
+  function upgradeState(state) {
+    state.settings = state.settings || {};
+    state.warehouse_movements = Array.isArray(state.warehouse_movements) ? state.warehouse_movements : [];
+    state.daily_sales_imports = Array.isArray(state.daily_sales_imports) ? state.daily_sales_imports : [];
+    state.daily_sales_rows = Array.isArray(state.daily_sales_rows) ? state.daily_sales_rows : [];
+    state.daily_sales_imports.forEach((order) => {
+      order.status = order.status || 'loaded';
+      order.dispatchedAt = order.dispatchedAt || null;
+    });
     return state;
   }
 
@@ -121,14 +134,13 @@
 
     let state;
     if (data) {
-      state = data.state;
+      state = upgradeState(data.state);
       version = Number(data.version);
     } else {
-      state = cleanInitialState(seed);
+      state = upgradeState(cleanInitialState(seed));
       if (!canWrite) throw new Error('PLANNING_NOT_INITIALIZED');
       await saveNow(state, 0);
     }
-    state.settings = state.settings || {};
     state.settings.today = todayMadrid();
     setStatus(canWrite ? 'saved' : 'readonly', canWrite ? 'Guardado' : 'Solo lectura');
     return { state, version, location, roles, profile, canWrite };

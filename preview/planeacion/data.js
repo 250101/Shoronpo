@@ -90,7 +90,8 @@
       monthly_consumption: [],
       daily_sales_imports: [],
       daily_sales_rows: [],
-      daily_closures: []
+      daily_closures: [],
+      warehouse_movements: []
     };
 
     // ---------- Elaborados (Excel: TIEMPOS, CANTIDADES y plantillas) ----------

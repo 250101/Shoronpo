@@ -192,6 +192,38 @@ test('sales comparison covers restaurant orders and monthly consumption',async()
   assert.ok(m.length>5&&m.every(x=>'pct' in x));
 });
 
+test('warehouse stock adds closed production and subtracts dispatched orders only',async()=>{
+  const {E,db}=await load();
+  const product=db.master_products.find(p=>p.id==='karaage');
+  product.stock=10;
+  db.warehouse_movements=[
+    {id:'m1',productId:product.id,qty:8,type:'production',referenceId:'task-1'},
+    {id:'m2',productId:product.id,qty:-5,type:'dispatch',referenceId:'row-1'}
+  ];
+  db.daily_sales_imports=[
+    {id:'loaded',date:'2026-12-01',status:'loaded'},
+    {id:'sent',date:'2026-12-01',status:'dispatched'}
+  ];
+  db.daily_sales_rows=[
+    {id:'r1',importId:'loaded',date:'2026-12-01',productId:product.id,qty:7},
+    {id:'r2',importId:'sent',date:'2026-12-01',productId:product.id,qty:5}
+  ];
+  assert.equal(E.warehouseStock(db,product.id),13);
+  assert.equal(E.reservedQty(db,product.id,'2026-12-01','2026-12-07'),7);
+  db.daily_sales_imports[0].status='dispatched';
+  assert.equal(E.reservedQty(db,product.id,'2026-12-01','2026-12-07'),0);
+});
+
+test('production closure and order dispatch are idempotent and audited in the workspace',async()=>{
+  const js=await read('app.js');
+  assert.match(js,/type: 'production'.*referenceId: t\.id/s);
+  assert.match(js,/some\(\(m\) => m\.type === 'production' && m\.referenceId === t\.id\)/);
+  assert.match(js,/type: 'dispatch'.*referenceId: row\.id/s);
+  assert.match(js,/if \(!order \|\| order\.status === 'dispatched'\) return/);
+  assert.match(js,/requested\.set\(row\.productId/);
+  assert.match(js,/Stock insuficiente/);
+});
+
 test('sales import normalizes numbers and explains invalid or repeated rows',async()=>{
   const {E,db}=await load();
   const matrix=E.parseCsv('Restaurante;Producto;Unidad;Cantidad\nRizal;Karaage marinado;kg;7,5\nRizal;Karaage marinado;kg;7,5\nSants;Shoyu dare;L;doce\nSants;Producto inventado;kg;2');

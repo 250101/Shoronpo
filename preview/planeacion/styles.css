@@ -369,7 +369,8 @@ input:focus,select:focus,textarea:focus{outline:3px solid #d5e7fe;border-color:v
 .file-button{position:relative;display:inline-flex;align-items:center;overflow:hidden}
 .file-button input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .file-button:focus-within{outline:3px solid #7fb2f5}
-.history-line{display:flex;justify-content:space-between;font-size:14px;padding:6px 0;border-bottom:1px solid #eef1f5}
+.history-line{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;padding:6px 0;border-bottom:1px solid #eef1f5}
+.history-line span{display:grid}.history-line small{color:var(--muted);font-size:11px}
 #importReview .card{margin-top:14px}
 .count-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
 .count-box{border:1px solid var(--line);background:#f8fafc;border-radius:10px;padding:9px;text-align:left;font-size:13px;color:var(--muted)}

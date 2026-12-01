@@ -440,8 +440,8 @@
     const hasPlan = E.weekTasks(db, monday).length > 0;
     const firstDay = E.weekDates(monday).find((d) => d >= TODAY && E.isWorkday(db, d)) || monday;
     const falta = rows.filter((r) => r.state === 'falta');
-    byId(sumId).innerHTML = `<div class="card"><div class="formula"><b>Objetivo</b> = consumo diario (media de los pedidos de Rizal y Sants de las últimas 4 semanas) × días de cobertura + stock mínimo. <b>Disponible</b> = stock actual + lo planificado esa semana.</div>
-        <p class="hint">${hasPlan ? `${falta.length ? `<b>${falta.length} elaborados no cubren el consumo.</b> Añadí lo que falte o seguí al paso 3 para ajustar cantidades.` : 'Todo lo que tiene consumo queda cubierto.'}` : `La semana todavía no tiene plan. <button type="button" class="text-button" data-action="go-plan-create" data-date="${monday}">Crearla desde plantilla (Plan semanal › 1)</button>`} El stock actual es de ejemplo.</p></div>`;
+    byId(sumId).innerHTML = `<div class="card"><div class="formula"><b>Objetivo</b> = consumo diario (media de los pedidos de Rizal y Sants de las últimas 4 semanas) × días de cobertura + stock mínimo. <b>Disponible</b> = almacén actual − pedidos reservados + producción planificada.</div>
+        <p class="hint">${hasPlan ? `${falta.length ? `<b>${falta.length} elaborados no cubren el consumo.</b> Añadí lo que falte o seguí al paso 3 para ajustar cantidades.` : 'Todo lo que tiene consumo queda cubierto.'}` : `La semana todavía no tiene plan. <button type="button" class="text-button" data-action="go-plan-create" data-date="${monday}">Crearla desde plantilla (Plan semanal › 1)</button>`} El almacén suma cierres de producción y descuenta pedidos despachados.</p></div>`;
     byId(bodyId).innerHTML = `<div class="cov-table">
         <div class="cov-head" aria-hidden="true"><span>Elaborado</span><span>Consumo / día</span><span>Cobertura</span><span>Objetivo</span><span>Stock</span><span>Planificado</span><span>Diferencia</span><span></span></div>
         ${rows.map((r) => `<article class="cov-line ${r.state}">
@@ -449,7 +449,7 @@
           <div data-l="Consumo / día">${r.state === 'na' ? '—' : fmt(r.daily) + ' ' + esc(r.product.unit)}</div>
           <div data-l="Cobertura">${r.product.coverageDays} días</div>
           <div data-l="Objetivo">${r.state === 'na' ? '—' : fmt(r.target)}</div>
-          <div data-l="Stock">${fmt(r.stock)}</div>
+          <div data-l="Stock">${fmt(r.stock)}${r.reserved ? `<small class="negative"> − ${fmt(r.reserved)} reservado</small>` : ''}</div>
           <div data-l="Planificado">${fmt(r.planned)}</div>
           <div data-l="Diferencia" class="${r.state === 'falta' ? 'negative' : r.state === 'sobra' ? 'low-text' : ''}">${r.state === 'na' ? 'sin previsión' : (r.diff > 0 ? '+' : '') + fmt(r.diff)} <span class="pill ${r.state === 'falta' ? 'bad' : r.state === 'sobra' ? 'warn' : r.state === 'ok' ? 'ok' : 'info'}">${{ falta: 'Falta', sobra: 'Sobra', ok: 'Cubierto', na: 'Según pedido' }[r.state]}</span></div>
           <div>${r.state === 'falta' && hasPlan ? `<button type="button" class="secondary small-btn" data-action="new-task" data-kind="produccion" data-product="${r.product.id}" data-qty="${r.suggestion}" data-date="${firstDay}">Añadir ${fmt(r.suggestion)}</button>` : ''}</div>
@@ -727,6 +727,11 @@
     if (!(await confirmBox({ title: failing.length ? 'El cierre no está completo' : 'Guardar el cierre', message: (failing.length ? `<div class="alert warning"><b>Faltan ${failing.length} comprobación(es):</b><ul>${failing.map((c) => `<li><b>${esc(c.label)}:</b> ${esc(c.detail)}</li>`).join('')}</ul></div><p>Podés volver y completarlas, o guardar igualmente con observaciones.</p>` : '<p>Todas las comprobaciones están completas.</p>') + `<p>Hecho: <b>${s.pct}%</b> de las horas planificadas.</p>`, confirmLabel: failing.length ? 'Guardar con observaciones' : 'Guardar cierre', danger: failing.length > 0, cancelLabel: 'Volver' }))) return;
     mutate('Cierre guardado: ' + fd(date), () => {
       db.daily_closures.push({ id: newId('c'), date, plannedMinutes: s.plannedMinutes, doneMinutes: s.doneMinutes, pct: s.pct, notes, closedAt: nowStamp(), closedBy: 'Usuario del preview', checks: checks.map((c) => ({ id: c.id, label: c.label, ok: c.ok, detail: c.detail })), products: s.production.map((t) => ({ title: title(t), planned: t.qty, actual: t.actualQty, status: t.status })) });
+      db.warehouse_movements = db.warehouse_movements || [];
+      for (const t of s.production.filter((task) => task.status === 'Hecha' && Number(task.actualQty) > 0)) {
+        if (db.warehouse_movements.some((m) => m.type === 'production' && m.referenceId === t.id)) continue;
+        db.warehouse_movements.push({ id: newId('wm'), date, productId: t.productId, qty: Number(t.actualQty), unit: t.unit, type: 'production', referenceId: t.id, note: 'Cierre de producción', createdAt: nowStamp() });
+      }
       delete ui.closingNotes[date];
     });
   }
@@ -988,19 +993,20 @@
     byId('importDate').value = st.date;
     const prev = db.daily_sales_imports.find((i) => i.date === st.date);
     byId('importDateInfo').innerHTML = prev ? `<div class="alert warning"><b>Este día ya tiene pedidos cargados</b> (${prev.rows} filas). Si subís otro archivo vas a tener que confirmar que lo reemplaza.</div>` : '';
-    byId('importHistory').innerHTML = db.daily_sales_imports.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map((i) => `<div class="history-line"><span>${esc(cap(fd(i.date)))}</span><b>${i.rows} filas</b></div>`).join('');
+    byId('importHistory').innerHTML = db.daily_sales_imports.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((i) => `<div class="history-line"><span>${esc(cap(fd(i.date)))}<small>${i.status === 'dispatched' ? 'Despachado' : 'Reservado'}</small></span><b>${i.rows} filas</b>${i.status !== 'dispatched' ? `<button type="button" class="text-button" data-action="dispatch-order" data-id="${i.id}">Despachar</button>` : ''}</div>`).join('');
     const box = byId('importReview');
     if (st.done) { box.innerHTML = `<div class="card center"><div class="success-mark" aria-hidden="true">✓</div><h2>${st.done.rows} filas cargadas para el ${esc(fd(st.done.date, 'long'))}</h2><p>${st.done.skipped ? st.done.skipped + ' filas no se importaron por errores o repeticiones.' : 'Todas las filas eran válidas.'}</p><div class="button-row center"><button class="primary" type="button" data-action="import-compare">Comparar con el mismo día de la semana anterior</button><button class="secondary" type="button" data-action="import-reset">Cargar otro día</button></div></div>`; return; }
     if (st.error) { box.innerHTML = `<div class="card"><div class="alert danger"><b>No se puede importar ${esc(st.fileName)}</b><br>${esc(st.error)}</div><button class="secondary" type="button" data-action="import-reset">Elegir otro archivo</button></div>`; return; }
     if (!st.review) { box.innerHTML = ''; return; }
     const r = st.review;
     const vis = st.tab === 'all' ? r.rows : st.tab === 'ok' ? r.valid : st.tab === 'invalid' ? r.invalid : r.duplicates;
-    const blocked = r.dayAlreadyLoaded && !st.replace;
+    const dispatched = r.previousImport && r.previousImport.status === 'dispatched';
+    const blocked = (r.dayAlreadyLoaded && !st.replace) || dispatched;
     box.innerHTML = `<div class="card"><div class="card-head"><div><p class="eyebrow">Revisar antes de guardar</p><h2>${esc(st.fileName)}</h2><p class="muted">Pedidos del ${esc(fd(st.date, 'long'))}</p></div><button class="text-button" type="button" data-action="import-reset">Cambiar archivo</button></div>
       <div class="chip-row"><span>Columnas reconocidas:</span>${r.columns.recognized.map((c) => `<span class="pill ok">${esc(c.label)} ← “${esc(c.column)}”</span>`).join('')}</div>
       <div class="count-row">${[['all', r.rows.length, 'filas leídas', ''], ['ok', r.valid.length, 'se importan', 'ok'], ['invalid', r.invalid.length, 'con errores', 'bad'], ['dup', r.duplicates.length, 'repetidas', 'warn']].map(([k, n, l, c]) => `<button type="button" class="count-box ${c} ${st.tab === k ? 'active' : ''}" data-action="import-tab" data-tab="${k}"><strong>${n}</strong>${l}</button>`).join('')}</div>
       <div class="row-list">${vis.map((row) => `<div class="import-row ${row.state}"><span class="line-no">Fila ${row.line}</span><span><strong>${esc(row.productName || '—')}</strong><small>${esc(row.client || 'Sin restaurante')}</small></span><span class="row-qty">${Number.isNaN(row.qty) ? esc(row.qtyRaw || '—') : fmt(row.qty)} ${esc(row.unit)}</span><span class="row-state">${row.state === 'ok' ? '✓ Correcta' : (row.state === 'invalid' ? '✕ ' : '⧉ ') + esc(row.problem)}</span></div>`).join('') || '<p class="empty">No hay filas en este grupo.</p>'}</div>
-      ${r.dayAlreadyLoaded ? `<div class="alert danger"><b>El ${esc(fd(st.date, 'long'))} ya tiene una carga</b> (${r.previousImport.rows} filas).<label class="check-field"><input type="checkbox" data-change="import-replace" ${st.replace ? 'checked' : ''}> Quiero reemplazar la carga anterior por este archivo</label></div>` : ''}
+      ${r.dayAlreadyLoaded ? `<div class="alert danger"><b>El ${esc(fd(st.date, 'long'))} ya tiene una carga</b> (${r.previousImport.rows} filas).${dispatched ? '<p>Ya fue despachada y no puede reemplazarse.</p>' : `<label class="check-field"><input type="checkbox" data-change="import-replace" ${st.replace ? 'checked' : ''}> Quiero reemplazar la carga anterior por este archivo</label>`}</div>` : ''}
       <div class="review-actions"><p>${r.valid.length ? `Se importarán <b>${r.valid.length}</b> filas.` : 'No hay filas válidas.'}</p><button class="primary" type="button" data-action="import-confirm" ${!r.valid.length || blocked ? 'disabled' : ''}>Confirmar importación</button></div></div>`;
   }
   async function confirmImport() {
@@ -1011,8 +1017,25 @@
       if (r.dayAlreadyLoaded) { const old = db.daily_sales_imports.filter((i) => i.date === st.date).map((i) => i.id); db.daily_sales_rows = db.daily_sales_rows.filter((row) => !old.includes(row.importId)); db.daily_sales_imports = db.daily_sales_imports.filter((i) => i.date !== st.date); }
       const importId = newId('imp');
       for (const row of r.valid) db.daily_sales_rows.push({ id: newId('s'), importId, date: st.date, client: row.client, productId: row.productId, unit: row.unit, qty: row.qty });
-      db.daily_sales_imports.push({ id: importId, date: st.date, fileName: st.fileName, rows: r.valid.length, invalid: r.invalid.length + r.duplicates.length, importedAt: nowStamp(), importedBy: 'Usuario del preview' });
+      db.daily_sales_imports.push({ id: importId, date: st.date, fileName: st.fileName, rows: r.valid.length, invalid: r.invalid.length + r.duplicates.length, status: 'loaded', dispatchedAt: null, importedAt: nowStamp(), importedBy: 'Usuario del preview' });
       ui.importState = { ...st, review: null, matrix: null, done: { date: st.date, rows: r.valid.length, skipped: r.invalid.length + r.duplicates.length } };
+    });
+  }
+
+  async function dispatchOrder(id) {
+    const order = db.daily_sales_imports.find((i) => i.id === id);
+    if (!order || order.status === 'dispatched') return;
+    const rows = db.daily_sales_rows.filter((r) => r.importId === id);
+    const requested = new Map();
+    for (const row of rows) requested.set(row.productId, (requested.get(row.productId) || 0) + Number(row.qty));
+    const shortages = [...requested].map(([productId, qty]) => ({ productId, qty, stock: E.warehouseStock(db, productId) })).filter((x) => x.stock < x.qty);
+    const warning = shortages.length ? `<div class="alert warning"><b>Stock insuficiente en ${shortages.length} producto(s).</b><ul>${shortages.map((x) => `<li>${esc((E.product(db, x.productId) || { name: x.productId }).name)}: ${fmt(x.stock)} disponibles / ${fmt(x.qty)} pedidos</li>`).join('')}</ul></div>` : '';
+    if (!(await confirmBox({ title: 'Despachar pedido', message: `${warning}<p>Al confirmar se descontarán definitivamente <b>${rows.length} líneas</b> del almacén.</p>`, confirmLabel: shortages.length ? 'Despachar igualmente' : 'Confirmar despacho', danger: shortages.length > 0 }))) return;
+    mutate('Pedido despachado: ' + fd(order.date), () => {
+      db.warehouse_movements = db.warehouse_movements || [];
+      for (const row of rows) db.warehouse_movements.push({ id: newId('wm'), date: order.date, productId: row.productId, qty: -Number(row.qty), unit: row.unit, type: 'dispatch', referenceId: row.id, orderId: order.id, note: row.client, createdAt: nowStamp() });
+      order.status = 'dispatched';
+      order.dispatchedAt = nowStamp();
     });
   }
 
@@ -1326,6 +1349,7 @@
     'import-tab': (el) => { ui.importState.tab = el.dataset.tab; renderImport(); },
     'import-reset': () => { Object.assign(ui.importState, { review: null, matrix: null, fileName: '', done: null, error: '', replace: false }); byId('salesFile').value = ''; renderImport(); },
     'import-confirm': confirmImport,
+    'dispatch-order': (el) => dispatchOrder(el.dataset.id),
     'order-text': (el) => {
       const g = weekOrders(ui.week).find((x) => x.supplier.id === el.dataset.id);
       openModal({ eyebrow: 'Borrador de pedido', title: g.supplier.name, submitLabel: 'Listo', cancelLabel: 'Cerrar', body: `<p class="wide hint">Texto sugerido, con el formato de la hoja PEDIDOS. En el preview no se envía nada.</p><textarea class="wide order-text" rows="10" readonly aria-label="Texto del pedido">${esc(orderText(g))}</textarea>`, onSubmit: () => null });

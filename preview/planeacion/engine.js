@@ -231,6 +231,17 @@
       return true;
     });
   }
+  function warehouseMovements(db, productId) {
+    return (db.warehouse_movements || []).filter((m) => !productId || m.productId === productId);
+  }
+  function warehouseStock(db, productId) {
+    const p = product(db, productId);
+    return round((Number(p && p.stock) || 0) + warehouseMovements(db, productId).reduce((sum, m) => sum + Number(m.qty || 0), 0), 1);
+  }
+  function reservedQty(db, productId, from, to) {
+    const active = new Set((db.daily_sales_imports || []).filter((i) => (i.status || 'loaded') === 'loaded' && (!from || i.date >= from) && (!to || i.date <= to)).map((i) => i.id));
+    return round((db.daily_sales_rows || []).filter((r) => active.has(r.importId) && (!productId || r.productId === productId)).reduce((sum, r) => sum + Number(r.qty || 0), 0), 1);
+  }
   const sumQty = (rows) => rows.reduce((s, r) => s + r.qty, 0);
   /** Consumo diario esperado: media de los pedidos de los restaurantes de las últimas 4 semanas; si no hay, consumo mensual de invierno / 21,7 días. */
   function dailyConsumption(db, productId, monday) {
@@ -256,7 +267,9 @@
       const workdaysCovered = Math.round((p.coverageDays || 7) * 5 / 7);
       const target = Math.round(daily * workdaysCovered + (p.stockMin || 0));
       const planned = plannedQty(db, p.id, monday, to);
-      const available = Math.round((p.stock || 0) + planned);
+      const stock = warehouseStock(db, p.id);
+      const reserved = reservedQty(db, p.id, monday, to);
+      const available = Math.round(stock - reserved + planned);
       const diff = available - target;
       const measurable = daily > 0 && !['masas'].includes(p.unit) && !p.noForecast;
       let state = 'ok';
@@ -264,7 +277,7 @@
       else if (diff < -Math.max(1, target * 0.05)) state = 'falta';
       else if (diff > (p.batch || 0) + target * 0.25) state = 'sobra';
       const suggestion = state === 'falta' && p.batch > 0 ? Math.ceil(-diff / p.batch) * p.batch : 0;
-      return { product: p, daily: round(daily, 1), workdaysCovered, target, planned, stock: p.stock || 0, available, diff, state, suggestion };
+      return { product: p, daily: round(daily, 1), workdaysCovered, target, planned, stock, reserved, available, diff, state, suggestion };
     }).sort((a, b) => ({ falta: 0, sobra: 1, ok: 2, na: 3 }[a.state] - { falta: 0, sobra: 1, ok: 2, na: 3 }[b.state]) || a.diff - b.diff);
   }
 
@@ -463,7 +476,7 @@
     KINDS, STATUSES, AVAILABILITY, VALIDATION, PRIORITIES, PHASES, COMPARE_MODES, FIELD_LABELS, isActive, isOpenWork, isDone,
     product, material, supplier, person, task, recipeOf, taskTitle, qtyLabel, productSupplierIds, productAvailability, productIssues, phaseTotals,
     taskMaterials, taskSupplierIds, taskBlocks, scaledMinutes, qtyWarning, isParallel, worksOn, peopleOn, shiftMinutes, capacityOf, isWorkday, sortTasks, tasksOn, tasksInRange, weekTasks, taskPeople,
-    scheduleDay, dayProgress, applyTemplate, salesRows, dailyConsumption, plannedQty, coverage, supplierOrders, compare, monthlyCompare,
+    scheduleDay, dayProgress, applyTemplate, salesRows, warehouseMovements, warehouseStock, reservedQty, dailyConsumption, plannedQty, coverage, supplierOrders, compare, monthlyCompare,
     detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, reviewImport,
     taskIncidents, dayIncidents, closureSummary, closureChecks, nextWorkday
   };
