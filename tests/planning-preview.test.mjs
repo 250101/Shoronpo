@@ -261,6 +261,19 @@ test('order days are Monday, Wednesday, Friday and Saturday',async()=>{
   assert.deepEqual(Array.from(db.settings.orderDays),[0,2,4,5]);
 });
 
+test('Rayu and both Abura variants use the confirmed kg unit',async()=>{
+  const {E,db}=await load();
+  for(const id of ['rayu','abura','abura-veggie']) assert.equal(E.product(db,id).unit,'kg');
+  const matrix=[
+    ['Cliente','Descripción','Enviado','Cantidad','Unidad'],
+    ['Shoronpo','Aceite de Rayu','Sí',9.3,'Kg'],
+    ['Shoronpo','Salsa Abura dare veggi','Sí',5,'Kg']
+  ];
+  const rv=E.reviewImport(db,matrix,'2026-12-01');
+  assert.equal(rv.valid.length,2);
+  assert.equal(rv.invalid.length,0);
+});
+
 test('every incident belongs to an existing task',async()=>{
   const {E,db}=await load();
   assert.ok(db.incidents.length>0);

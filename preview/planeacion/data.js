@@ -126,6 +126,9 @@
       });
       if (monthly) db.monthly_consumption.push({ productId: p.id, months: monthly.months, notes: monthly.notes, unitNote: monthly.unitNote || '' });
     }
+    // Unidad operativa confirmada por el obrador. El Excel histórico puede conservar litros.
+    const kgProducts = new Set(['rayu', 'abura', 'abura-veggie']);
+    for (const p of db.master_products) if (kgProducts.has(p.id)) p.unit = 'kg';
     const operationalProducts = [
       { id: 'fideo-fino', name: 'Fideo fino', category: 'Fideos', unit: 'raciones' },
       { id: 'fideo-grueso', name: 'Fideo grueso', category: 'Fideos', unit: 'raciones' },
@@ -174,7 +177,7 @@
       const ref = x.p ? reference(x.p, x.k, x.s) : { minutes: 0, qty: 0 };
       const minutes = x.m || (p && x.k === 'produccion' && x.q ? E.scaledMinutes(db, { productId: p.id, kind: 'produccion', minutes: p.baseMinutes }, x.q) : ref.minutes || 30);
       return {
-        id: id('t'), date, order: x.o, kind: x.k, productId: x.p || null, step: x.s || '', title: x.n || '', qty: x.q, unit: x.u || (p ? p.unit : ''), qtyText: x.qt || '',
+        id: id('t'), date, order: x.o, kind: x.k, productId: x.p || null, step: x.s || '', title: x.n || '', qty: x.q, unit: kgProducts.has(x.p) ? 'kg' : (x.u || (p ? p.unit : '')), qtyText: x.qt || '',
         people: x.pp.slice(), minutes, minutesManual: Boolean(x.m), minutesEstimated: !x.m, baseQty: x.q, baseMinutes: minutes, parallel: null, fixedStart: '',
         status: x.np ? 'No producida' : 'Pendiente', notes: x.m ? '' : 'Tiempo estimado: en la planilla estaba vacío.', actualQty: null, source: 'excel'
       };
@@ -185,7 +188,7 @@
     for (const [key, rows] of Object.entries(X.templates)) {
       db.templates.push({
         id: key, name: tplNames[key], season: key.startsWith('VERANO') ? 'Verano' : 'Invierno',
-        tasks: rows.map((x) => ({ id: id('tt'), day: x.d, order: x.o, kind: x.k, productId: x.p || null, step: x.s || '', title: x.n || '', qty: x.q, unit: x.u || '', qtyText: x.qt || '', people: x.pp.slice(), minutes: x.m || (x.p ? reference(x.p, x.k, x.s).minutes : 0) || 30, minutesManual: Boolean(x.m) }))
+        tasks: rows.map((x) => ({ id: id('tt'), day: x.d, order: x.o, kind: x.k, productId: x.p || null, step: x.s || '', title: x.n || '', qty: x.q, unit: kgProducts.has(x.p) ? 'kg' : (x.u || ''), qtyText: x.qt || '', people: x.pp.slice(), minutes: x.m || (x.p ? reference(x.p, x.k, x.s).minutes : 0) || 30, minutesManual: Boolean(x.m) }))
       });
     }
 
