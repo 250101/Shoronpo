@@ -196,7 +196,7 @@ function resetDashboard(){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-executive').classList.add('active');
   document.querySelectorAll('.nav-tab').forEach(t=>t.classList.remove('active'));
-  document.querySelector('.nav-tab[data-view="executive"]').classList.add('active');
+  document.querySelector('.nav-tab').classList.add('active');
   renderHistPreview();
   if(historico.quincenas&&historico.quincenas.length) renderHistOnly();
   showNotice('Inventario limpiado. El histórico sigue disponible.','inf');
@@ -1556,6 +1556,7 @@ function canReconcile(){return hasRole('ADMINISTRADOR','OBRADOR');}
 
 function applyRoleUi(){
   const mayView=canViewInventory(),mayWrite=canManageInventory();
+  document.getElementById('productionLink').hidden=!hasRole('ADMINISTRADOR','DIRECCION','OBRADOR');
   document.querySelectorAll('[data-write-action]').forEach(el=>el.style.display=mayWrite?'':'none');
   document.querySelectorAll('#mainNav .nav-tab').forEach(el=>el.style.display=mayView?'':'none');
   document.getElementById('roleDenied').style.display=mayView?'none':'block';

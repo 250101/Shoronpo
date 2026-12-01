@@ -1537,6 +1537,8 @@
   function gateMessage(error) {
     const code = String(error?.message || '');
     if (code.includes('PLANNING_AUTH_REQUIRED')) return 'Iniciá sesión en Shoronpo y volvé a abrir Producción.';
+    if (code.includes('PLANNING_MFA_REQUIRED')) return 'Completá la verificación en dos pasos desde Shoronpo y volvé a abrir Producción.';
+    if (code.includes('PLANNING_FORBIDDEN')) return 'Tu cuenta no tiene acceso a Producción.';
     if (code.includes('PLANNING_LOCATION_REQUIRED')) return 'Tu usuario no tiene un obrador activo asignado.';
     if (code.includes('PLANNING_NOT_INITIALIZED')) return 'El módulo todavía no fue inicializado por un usuario con permiso de edición.';
     if (code.includes('PLANNING_CONFIG_MISSING')) return 'Falta la configuración pública de Supabase para este entorno.';

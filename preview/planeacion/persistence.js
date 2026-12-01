@@ -99,6 +99,12 @@
 
     profile = profileResult.data;
     roles = (roleResult.data || []).map((row) => row.roles?.code).filter(Boolean);
+    if (roles.includes('ADMINISTRADOR')) {
+      const { data, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (error) throw error;
+      if (data?.currentLevel !== 'aal2') throw new Error('PLANNING_MFA_REQUIRED');
+    }
+    if (!roles.some((role) => ['ADMINISTRADOR', 'DIRECCION', 'OBRADOR'].includes(role))) throw new Error('PLANNING_FORBIDDEN');
     location = (locationResult.data || []).find((row) => row.type === 'OBRADOR');
     if (!location) throw new Error('PLANNING_LOCATION_REQUIRED');
     canWrite = roles.includes('ADMINISTRADOR') || roles.includes('OBRADOR');

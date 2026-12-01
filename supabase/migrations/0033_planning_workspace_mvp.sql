@@ -5,6 +5,8 @@
 -- documento por obrador con versionado optimista. No usa localStorage ni
 -- expone escritura directa sobre la tabla: toda mutacion pasa por la RPC.
 
+begin;
+
 create table public.planning_workspaces (
   id uuid primary key default gen_random_uuid(),
   location_id uuid not null references public.locations(id) on delete restrict,
@@ -31,9 +33,13 @@ create policy planning_workspaces_select_authorized
   for select
   to authenticated
   using (
-    public.is_admin()
-    or public.has_role('DIRECCION')
-    or location_id in (select public.user_location_ids())
+    public.is_active_user()
+    and (not public.is_admin() or public.is_admin_aal2())
+    and (
+      public.is_admin_aal2()
+      or public.has_role('DIRECCION')
+      or (public.has_role('OBRADOR') and location_id in (select public.user_location_ids()))
+    )
   );
 
 -- No hay policies de INSERT/UPDATE/DELETE. El cliente solo puede leer y la
@@ -62,8 +68,12 @@ begin
     raise exception 'PLANNING_USER_INACTIVE';
   end if;
 
+  if public.is_admin() and not public.is_admin_aal2() then
+    raise exception 'PLANNING_MFA_REQUIRED';
+  end if;
+
   if not (
-    public.is_admin()
+    public.is_admin_aal2()
     or (
       public.has_role('OBRADOR')
       and p_location_id in (select public.user_location_ids())
@@ -133,4 +143,6 @@ grant execute on function public.save_planning_workspace(uuid, jsonb, bigint)
 
 comment on function public.save_planning_workspace(uuid, jsonb, bigint) is
   'Guarda atomicamente el MVP de Planeacion con control optimista. Solo ADMINISTRADOR u OBRADOR asignado; DIRECCION conserva lectura.';
+
+commit;
 
