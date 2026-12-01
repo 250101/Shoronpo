@@ -53,6 +53,19 @@
   // ---------------------------------------------------------------- accesos
   const byIdIn = (list, id) => list.find((x) => x.id === id);
   const product = (db, id) => byIdIn(db.master_products, id);
+  const usesMasterUnit = (db, row) => {
+    const p = product(db, row.productId);
+    return !p || (row.unit ? normalizeUnit(row.unit) === p.unit : !p.previousVolume);
+  };
+  function applyMasterUnits(db) {
+    for (const p of db.master_products) {
+      if (p.id === 'caldo-pollo' || normalizeUnit(p.unit) !== 'L') continue;
+      p.previousVolume = { unit: p.unit, stock: p.stock, stockMin: p.stockMin, stockMax: p.stockMax, batch: p.batch, baseQty: p.baseQty };
+      p.unit = 'kg';
+      for (const key of ['stock', 'stockMin', 'stockMax', 'batch', 'baseQty']) p[key] = 0;
+    }
+    return db;
+  }
   const material = (db, id) => byIdIn(db.materials, id);
   const supplier = (db, id) => byIdIn(db.suppliers, id);
   const person = (db, id) => byIdIn(db.people, id);
@@ -211,10 +224,11 @@
     if (!tpl) return [];
     return tpl.tasks.map((x) => {
       const p = product(db, x.productId);
+      const needsWeight = x.kind === 'produccion' && p?.previousVolume && !usesMasterUnit(db, x);
       return {
         id: nextId(), date: addDays(monday, x.day), order: x.order, kind: x.kind, productId: x.productId || null, step: x.step || '', title: x.title || '',
-        qty: x.qty, unit: x.unit || (p ? p.unit : ''), qtyText: x.qtyText || '', people: x.people.slice(), minutes: x.minutes, minutesManual: x.minutesManual,
-        baseQty: x.qty, baseMinutes: x.minutes, parallel: null, fixedStart: '', status: 'Pendiente', notes: '', actualQty: null, source: 'plantilla:' + templateId
+        qty: needsWeight ? null : x.qty, unit: needsWeight ? p.unit : x.unit || (p ? p.unit : ''), qtyText: needsWeight ? '' : x.qtyText || '', people: x.people.slice(), minutes: x.minutes, minutesManual: x.minutesManual,
+        baseQty: needsWeight ? null : x.qty, baseMinutes: x.minutes, parallel: null, fixedStart: '', status: 'Pendiente', notes: needsWeight ? 'Ingresá la cantidad en kg.' : '', actualQty: null, source: 'plantilla:' + templateId
       };
     });
   }
@@ -222,6 +236,7 @@
   // ---------------------------------------------------------------- consumo, pedidos de restaurantes y previsión
   function salesRows(db, f = {}) {
     return db.daily_sales_rows.filter((r) => {
+      if (!usesMasterUnit(db, r)) return false;
       if (f.from && r.date < f.from) return false;
       if (f.to && r.date > f.to) return false;
       if (f.dates && !f.dates.includes(r.date)) return false;
@@ -236,11 +251,11 @@
   }
   function warehouseStock(db, productId) {
     const p = product(db, productId);
-    return round((Number(p && p.stock) || 0) + warehouseMovements(db, productId).reduce((sum, m) => sum + Number(m.qty || 0), 0), 1);
+    return round((Number(p && p.stock) || 0) + warehouseMovements(db, productId).filter((m) => usesMasterUnit(db, m)).reduce((sum, m) => sum + Number(m.qty || 0), 0), 4);
   }
   function reservedQty(db, productId, from, to) {
     const active = new Set((db.daily_sales_imports || []).filter((i) => (i.status || 'loaded') === 'loaded' && (!from || i.date >= from) && (!to || i.date <= to)).map((i) => i.id));
-    return round((db.daily_sales_rows || []).filter((r) => active.has(r.importId) && (!productId || r.productId === productId)).reduce((sum, r) => sum + Number(r.qty || 0), 0), 1);
+    return round((db.daily_sales_rows || []).filter((r) => active.has(r.importId) && (!productId || r.productId === productId) && usesMasterUnit(db, r)).reduce((sum, r) => sum + Number(r.qty || 0), 0), 4);
   }
   const sumQty = (rows) => rows.reduce((s, r) => s + r.qty, 0);
   /** Consumo diario esperado: media de los pedidos de los restaurantes de las últimas 4 semanas; si no hay, consumo mensual de invierno / 21,7 días. */
@@ -248,11 +263,12 @@
     const from = addDays(monday, -28), to = addDays(monday, -1);
     const days = new Set(db.daily_sales_imports.filter((x) => x.date >= from && x.date <= to).map((x) => x.date));
     if (days.size) return sumQty(salesRows(db, { productId, from, to })) / 20;
+    if (product(db, productId)?.previousVolume) return 0;
     const m = db.monthly_consumption.find((x) => x.productId === productId);
     const winter = m && (m.months['Media invierno'] || m.months.noviembre);
     return winter ? winter / 21.7 : 0;
   }
-  const plannedQty = (db, productId, from, to) => tasksInRange(db, from, to).filter((t) => t.kind === 'produccion' && t.productId === productId && isActive(t) && Number(t.qty) > 0).reduce((s, t) => s + Number(t.qty), 0);
+  const plannedQty = (db, productId, from, to) => tasksInRange(db, from, to).filter((t) => t.kind === 'produccion' && t.productId === productId && isActive(t) && Number(t.qty) > 0 && usesMasterUnit(db, t)).reduce((s, t) => s + Number(t.qty), 0);
 
   /**
    * Cobertura de la semana por elaborado:
@@ -388,11 +404,10 @@
   function normalizeUnit(v) {
     const n = normalizeText(v).replace(/\s/g, '');
     if (!n) return '';
-    if (['u', 'ud', 'uds', 'unidad', 'unidades', 'un'].includes(n)) return 'uds';
+    if (['u', 'ud', 'uds', 'unidad', 'unidades', 'un', 'uni'].includes(n)) return 'uds';
     if (['l', 'lt', 'lts', 'litro', 'litros'].includes(n)) return 'L';
     if (['kg', 'kilo', 'kilos', 'kgs'].includes(n)) return 'kg';
     if (['rac', 'racion', 'raciones'].includes(n)) return 'raciones';
-    if (n === 'lt1kg') return 'L';
     return String(v).trim();
   }
   function parseCsv(text) {
@@ -435,7 +450,8 @@
       const line = headerIndex + i + 2, p = matchProduct(db, cells[map.product]), qty = parseQuantity(cells[map.qty]);
       const clientRaw = String(cells[map.client] ?? '').trim();
       const client = matchClient(db, clientRaw);
-      const unit = normalizeUnit(map.unit !== undefined ? cells[map.unit] : '') || (p ? p.unit : '');
+      const rawUnit = map.unit === undefined ? '' : cells[map.unit];
+      const unit = p?.id === 'shoyu' && normalizeText(rawUnit) === 'lt 1 kg' ? 'kg' : normalizeUnit(rawUnit) || (p ? p.unit : '');
       const row = { line, client, sourceDate: map.sourceDate === undefined ? '' : String(cells[map.sourceDate] ?? '').trim(), productRaw: String(cells[map.product] ?? '').trim(), productId: p ? p.id : null, productName: p ? p.name : String(cells[map.product] ?? '').trim(), unit, qtyRaw: String(cells[map.qty] ?? ''), qty, state: 'ok', problem: '' };
       const sent = map.sent === undefined ? '' : normalizeText(cells[map.sent]);
       if (map.sent !== undefined && !['si', 'yes', 'true', '1'].includes(sent)) { row.state = 'ignored'; row.problem = 'La línea figura como no enviada.'; }
@@ -501,7 +517,7 @@
     product, material, supplier, person, task, recipeOf, taskTitle, qtyLabel, productSupplierIds, productAvailability, productIssues, phaseTotals,
     taskMaterials, taskSupplierIds, taskBlocks, scaledMinutes, qtyWarning, isParallel, worksOn, peopleOn, shiftMinutes, capacityOf, isWorkday, sortTasks, tasksOn, tasksInRange, weekTasks, taskPeople,
     scheduleDay, dayProgress, applyTemplate, salesRows, warehouseMovements, warehouseStock, reservedQty, dailyConsumption, plannedQty, coverage, supplierOrders, compare, monthlyCompare,
-    detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, matchClient, reviewImport,
+    detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, matchClient, reviewImport, applyMasterUnits, usesMasterUnit,
     taskIncidents, dayIncidents, closureSummary, closureChecks, nextWorkday
   };
 })(typeof window !== 'undefined' ? window : globalThis);

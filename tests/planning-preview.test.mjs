@@ -261,6 +261,37 @@ test('order days are Monday, Wednesday, Friday and Saturday',async()=>{
   assert.deepEqual(Array.from(db.settings.orderDays),[0,2,4,5]);
 });
 
+test('restaurant exports accept Uni and preserve fractional warehouse quantities',async()=>{
+  const {E,db}=await load();
+  assert.equal(E.normalizeUnit('Uni'),'uds');
+  E.product(db,'caldo-pollo').stock=252.25;
+  db.warehouse_movements=[{productId:'caldo-pollo',qty:20},{productId:'caldo-pollo',qty:-100}];
+  assert.equal(E.warehouseStock(db,'caldo-pollo'),172.25);
+  db.daily_sales_imports=[{id:'sample',status:'loaded'}];
+  db.daily_sales_rows=[{importId:'sample',productId:'caldo-pollo',qty:7.37}];
+  assert.equal(E.reservedQty(db,'caldo-pollo'),7.37);
+});
+
+test('master unit change preserves liter history and keeps it out of kg balances',async()=>{
+  const {E,db}=await load();
+  assert.deepEqual(Array.from(db.master_products.filter(p=>p.unit==='L'),p=>p.id),['caldo-pollo']);
+  assert.equal(E.product(db,'huevos').unit,'uds');
+  assert.equal(E.product(db,'fideo-fino').unit,'raciones');
+  const p={id:'legacy',name:'Aceite',unit:'L',stock:10,stockMin:5,batch:20};
+  db.master_products.push(p);
+  db.warehouse_movements=[{productId:p.id,unit:'L',qty:4},{productId:p.id,unit:'kg',qty:3}];
+  E.applyMasterUnits(db);
+  assert.equal(p.unit,'kg');
+  assert.equal(p.previousVolume.stock,10);
+  assert.equal(E.warehouseStock(db,p.id),3);
+  assert.equal(p.stockMin,0);
+  p.stock=2;
+  E.applyMasterUnits(db);
+  assert.equal(E.warehouseStock(db,p.id),5);
+  const review=E.reviewImport(db,[['Cliente','Producto','Unidad','Cantidad'],['Sants','Aceite','L',2]],'2026-12-01');
+  assert.equal(review.invalid.length,1);
+});
+
 test('Rayu and both Abura variants use the confirmed kg unit',async()=>{
   const {E,db}=await load();
   for(const id of ['rayu','abura','abura-veggie']) assert.equal(E.product(db,id).unit,'kg');

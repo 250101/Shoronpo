@@ -723,6 +723,10 @@
     const checks = E.closureChecks(db, date, closeCtx(date));
     const failing = checks.filter((c) => !c.ok);
     const s = E.closureSummary(db, date);
+    if (s.production.some((t) => t.status === 'Hecha' && Number(t.actualQty) > 0 && !E.usesMasterUnit(db, t))) {
+      toast('Revisá las cantidades de producción y cargalas en la unidad del Maestro antes de cerrar.');
+      return;
+    }
     const notes = byId('closingNotes').value.trim();
     if (!(await confirmBox({ title: failing.length ? 'El cierre no está completo' : 'Guardar el cierre', message: (failing.length ? `<div class="alert warning"><b>Faltan ${failing.length} comprobación(es):</b><ul>${failing.map((c) => `<li><b>${esc(c.label)}:</b> ${esc(c.detail)}</li>`).join('')}</ul></div><p>Podés volver y completarlas, o guardar igualmente con observaciones.</p>` : '<p>Todas las comprobaciones están completas.</p>') + `<p>Hecho: <b>${s.pct}%</b> de las horas planificadas.</p>`, confirmLabel: failing.length ? 'Guardar con observaciones' : 'Guardar cierre', danger: failing.length > 0, cancelLabel: 'Volver' }))) return;
     mutate('Cierre guardado: ' + fd(date), () => {
@@ -1027,6 +1031,10 @@
     const order = db.daily_sales_imports.find((i) => i.id === id);
     if (!order || order.status === 'dispatched') return;
     const rows = db.daily_sales_rows.filter((r) => r.importId === id);
+    if (rows.some((row) => !E.usesMasterUnit(db, row))) {
+      toast('Este pedido tiene cantidades en una unidad anterior. Volvé a cargarlo con las unidades del Maestro.');
+      return;
+    }
     const requested = new Map();
     for (const row of rows) requested.set(row.productId, (requested.get(row.productId) || 0) + Number(row.qty));
     const shortages = [...requested].map(([productId, qty]) => ({ productId, qty, stock: E.warehouseStock(db, productId) })).filter((x) => x.stock < x.qty);
@@ -1098,7 +1106,7 @@
       <dl class="specs">
         <div><dt>Tiempo de referencia</dt><dd>${hm(p.baseMinutes)}${p.baseQty ? ' / ' + fmt(p.baseQty) + ' ' + esc(p.unit) : ''}</dd></div>
         <div><dt>En paralelo</dt><dd>${p.parallel ? 'Sí' : 'No'}</dd></div>
-        <div><dt>Stock / mín. / máx.</dt><dd>${fmt(p.stock)} / ${fmt(p.stockMin)} / ${fmt(p.stockMax)}</dd></div>
+        <div><dt>Stock / mín. / máx.</dt><dd>${fmt(p.stock)} / ${fmt(p.stockMin)} / ${fmt(p.stockMax)} ${esc(p.unit)}</dd></div>
         <div><dt>Cobertura</dt><dd>${p.coverageDays} días</dd></div>
         <div><dt>Caduca fresco</dt><dd>${esc(p.shelfFresh || '—')}</dd></div>
         <div><dt>Congelado</dt><dd>${esc(p.shelfFrozen || '—')}</dd></div>
@@ -1112,6 +1120,7 @@
           <label><span>Nombre</span>${mIn('product', p, 'name')}</label>
           <label><span>Categoría</span>${mSel('product', p, 'category', db.settings.categories)}</label>
           <label><span>Unidad</span>${mSel('product', p, 'unit', db.settings.units)}</label>
+          ${p.previousVolume ? '<p class="wide hint">Unidad operativa en kg. Revisá la tanda y los límites de stock a partir de cantidades pesadas.</p>' : ''}
           <label><span>Tanda estándar</span>${mIn('product', p, 'batch', 'number', 'min="0" step="any"')}</label>
           <label><span>Frecuencia</span>${mSel('product', p, 'frequency', db.settings.frequencies)}</label>
           <label><span>Cobertura (días)</span>${mIn('product', p, 'coverageDays', 'number', 'min="1"')}</label>

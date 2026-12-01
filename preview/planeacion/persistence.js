@@ -78,7 +78,7 @@
       order.status = order.status || 'loaded';
       order.dispatchedAt = order.dispatchedAt || null;
     });
-    return state;
+    return root.PlanEngine.applyMasterUnits(state);
   }
 
   async function loadAccess() {

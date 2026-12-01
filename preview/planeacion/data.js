@@ -260,7 +260,7 @@
     }
 
     db.meta.lastId = lastId;
-    return db;
+    return E.applyMasterUnits(db);
   }
 
   root.ShoronpoSeed = { createSeed };
