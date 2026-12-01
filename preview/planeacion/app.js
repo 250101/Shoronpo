@@ -999,15 +999,15 @@
     if (st.error) { box.innerHTML = `<div class="card"><div class="alert danger"><b>No se puede importar ${esc(st.fileName)}</b><br>${esc(st.error)}</div><button class="secondary" type="button" data-action="import-reset">Elegir otro archivo</button></div>`; return; }
     if (!st.review) { box.innerHTML = ''; return; }
     const r = st.review;
-    const vis = st.tab === 'all' ? r.rows : st.tab === 'ok' ? r.valid : st.tab === 'invalid' ? r.invalid : r.duplicates;
+    const vis = st.tab === 'all' ? r.rows : st.tab === 'ok' ? r.valid : st.tab === 'invalid' ? r.invalid.concat(r.ignored || []) : r.duplicates;
     const dispatched = r.previousImport && r.previousImport.status === 'dispatched';
     const blocked = (r.dayAlreadyLoaded && !st.replace) || dispatched;
     box.innerHTML = `<div class="card"><div class="card-head"><div><p class="eyebrow">Revisar antes de guardar</p><h2>${esc(st.fileName)}</h2><p class="muted">Pedidos del ${esc(fd(st.date, 'long'))}</p></div><button class="text-button" type="button" data-action="import-reset">Cambiar archivo</button></div>
       <div class="chip-row"><span>Columnas reconocidas:</span>${r.columns.recognized.map((c) => `<span class="pill ok">${esc(c.label)} ← “${esc(c.column)}”</span>`).join('')}</div>
-      <div class="count-row">${[['all', r.rows.length, 'filas leídas', ''], ['ok', r.valid.length, 'se importan', 'ok'], ['invalid', r.invalid.length, 'con errores', 'bad'], ['dup', r.duplicates.length, 'repetidas', 'warn']].map(([k, n, l, c]) => `<button type="button" class="count-box ${c} ${st.tab === k ? 'active' : ''}" data-action="import-tab" data-tab="${k}"><strong>${n}</strong>${l}</button>`).join('')}</div>
-      <div class="row-list">${vis.map((row) => `<div class="import-row ${row.state}"><span class="line-no">Fila ${row.line}</span><span><strong>${esc(row.productName || '—')}</strong><small>${esc(row.client || 'Sin restaurante')}</small></span><span class="row-qty">${Number.isNaN(row.qty) ? esc(row.qtyRaw || '—') : fmt(row.qty)} ${esc(row.unit)}</span><span class="row-state">${row.state === 'ok' ? '✓ Correcta' : (row.state === 'invalid' ? '✕ ' : '⧉ ') + esc(row.problem)}</span></div>`).join('') || '<p class="empty">No hay filas en este grupo.</p>'}</div>
+      <div class="count-row">${[['all', r.rows.length, 'filas leídas', ''], ['ok', r.valid.length, 'productos se importan', 'ok'], ['invalid', r.invalid.length + (r.ignored || []).length, 'omitidas o con error', 'bad'], ['dup', r.duplicates.length, 'lotes sumados', 'warn']].map(([k, n, l, c]) => `<button type="button" class="count-box ${c} ${st.tab === k ? 'active' : ''}" data-action="import-tab" data-tab="${k}"><strong>${n}</strong>${l}</button>`).join('')}</div>
+      <div class="row-list">${vis.map((row) => `<div class="import-row ${row.state}"><span class="line-no">Fila ${row.line}</span><span><strong>${esc(row.productName || '—')}</strong><small>${esc(row.client || 'Sin restaurante')}</small></span><span class="row-qty">${Number.isNaN(row.qty) ? esc(row.qtyRaw || '—') : fmt(row.qty)} ${esc(row.unit)}</span><span class="row-state">${row.state === 'ok' ? '✓ Correcta' : (row.state === 'invalid' ? '✕ ' : row.state === 'ignored' ? '— ' : 'Σ ') + esc(row.problem)}</span></div>`).join('') || '<p class="empty">No hay filas en este grupo.</p>'}</div>
       ${r.dayAlreadyLoaded ? `<div class="alert danger"><b>El ${esc(fd(st.date, 'long'))} ya tiene una carga</b> (${r.previousImport.rows} filas).${dispatched ? '<p>Ya fue despachada y no puede reemplazarse.</p>' : `<label class="check-field"><input type="checkbox" data-change="import-replace" ${st.replace ? 'checked' : ''}> Quiero reemplazar la carga anterior por este archivo</label>`}</div>` : ''}
-      <div class="review-actions"><p>${r.valid.length ? `Se importarán <b>${r.valid.length}</b> filas.` : 'No hay filas válidas.'}</p><button class="primary" type="button" data-action="import-confirm" ${!r.valid.length || blocked ? 'disabled' : ''}>Confirmar importación</button></div></div>`;
+      <div class="review-actions"><p>${r.valid.length ? `Se importarán <b>${r.valid.length}</b> productos. ${r.duplicates.length ? `<b>${r.duplicates.length}</b> lotes ya fueron sumados.` : ''}` : 'No hay filas válidas.'}</p><button class="primary" type="button" data-action="import-confirm" ${!r.valid.length || blocked ? 'disabled' : ''}>Confirmar importación</button></div></div>`;
   }
   async function confirmImport() {
     const st = ui.importState, r = st.review;
@@ -1016,9 +1016,10 @@
     mutate('Pedidos cargados para el ' + fd(st.date), () => {
       if (r.dayAlreadyLoaded) { const old = db.daily_sales_imports.filter((i) => i.date === st.date).map((i) => i.id); db.daily_sales_rows = db.daily_sales_rows.filter((row) => !old.includes(row.importId)); db.daily_sales_imports = db.daily_sales_imports.filter((i) => i.date !== st.date); }
       const importId = newId('imp');
-      for (const row of r.valid) db.daily_sales_rows.push({ id: newId('s'), importId, date: st.date, client: row.client, productId: row.productId, unit: row.unit, qty: row.qty });
-      db.daily_sales_imports.push({ id: importId, date: st.date, fileName: st.fileName, rows: r.valid.length, invalid: r.invalid.length + r.duplicates.length, status: 'loaded', dispatchedAt: null, importedAt: nowStamp(), importedBy: 'Usuario del preview' });
-      ui.importState = { ...st, review: null, matrix: null, done: { date: st.date, rows: r.valid.length, skipped: r.invalid.length + r.duplicates.length } };
+      for (const row of r.valid) db.daily_sales_rows.push({ id: newId('s'), importId, date: st.date, sourceDate: row.sourceDate || '', client: row.client, productId: row.productId, unit: row.unit, qty: row.qty });
+      const skipped = r.invalid.length + (r.ignored || []).length;
+      db.daily_sales_imports.push({ id: importId, date: st.date, fileName: st.fileName, rows: r.valid.length, invalid: skipped, merged: r.duplicates.length, status: 'loaded', dispatchedAt: null, importedAt: nowStamp(), importedBy: 'Usuario del preview' });
+      ui.importState = { ...st, review: null, matrix: null, done: { date: st.date, rows: r.valid.length, skipped } };
     });
   }
 

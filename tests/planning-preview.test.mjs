@@ -224,15 +224,41 @@ test('production closure and order dispatch are idempotent and audited in the wo
   assert.match(js,/Stock insuficiente/);
 });
 
-test('sales import normalizes numbers and explains invalid or repeated rows',async()=>{
+test('sales import normalizes numbers and sums repeated lots',async()=>{
   const {E,db}=await load();
   const matrix=E.parseCsv('Restaurante;Producto;Unidad;Cantidad\nRizal;Karaage marinado;kg;7,5\nRizal;Karaage marinado;kg;7,5\nSants;Shoyu dare;L;doce\nSants;Producto inventado;kg;2');
   const rv=E.reviewImport(db,matrix,'2026-11-24');
   assert.equal(rv.valid.length,1);
-  assert.equal(rv.valid[0].qty,7.5);
+  assert.equal(rv.valid[0].qty,15);
   assert.equal(rv.duplicates.length,1);
   assert.equal(rv.invalid.length,2);
   assert.ok(rv.invalid.every(x=>x.problem));
+});
+
+test('real order export finds row 8 header, maps clients, ignores unsent rows and sums lots',async()=>{
+  const {E,db}=await load();
+  const matrix=[
+    ['Pedidos'],[],[],[],[],[],[],
+    ['Cliente','Fecha','Comentario','Núm. Albarán','Nota de entrega','Descripción','Detalle','Código','Comentario','Enviado','Lote','Cantidad','Unidad','Importe'],
+    ['Sants - Shoronpo','29/11/2026','','','','Fideo fino','','','','Sí','A',120,'Rac',''],
+    ['Sants - Shoronpo','','','','','Fideo fino','','','','Sí','B',174,'Rac',''],
+    ['Shoronpo','','','','','Shoyu','','','','Sí','A',20.5,'Lt (1 Kg)',''],
+    ['Sants - Shoronpo','','','','','Comida personal','','','','No','A',2,'Kg','']
+  ];
+  const rv=E.reviewImport(db,matrix,'2026-12-01');
+  assert.equal(rv.columns.headerRow,8);
+  assert.equal(rv.valid.length,2);
+  assert.equal(rv.duplicates.length,1);
+  assert.equal(rv.ignored.length,1);
+  assert.equal(rv.valid.find(x=>x.productId==='fideo-fino').qty,294);
+  assert.equal(rv.valid.find(x=>x.productId==='fideo-fino').client,'Sants');
+  assert.equal(rv.valid.find(x=>x.productId==='fideo-fino').sourceDate,'29/11/2026');
+  assert.equal(rv.valid.find(x=>x.productId==='shoyu').client,'Rizal');
+});
+
+test('order days are Monday, Wednesday, Friday and Saturday',async()=>{
+  const {db}=await load();
+  assert.deepEqual(Array.from(db.settings.orderDays),[0,2,4,5]);
 });
 
 test('every incident belongs to an existing task',async()=>{

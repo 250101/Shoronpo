@@ -26,6 +26,7 @@
       meta: { kind: 'preview', source: 'Planificación Obrador Shoronpo — Producciones Definitivo A.xlsx' },
       settings: {
         today: TODAY, dayStart: '07:00', dayEnd: '17:00',
+        orderDays: [0, 2, 4, 5], // lunes, miércoles, viernes y sábado
         categories: ['Caldos', 'Proteínas', 'Verduras', 'Fideos', 'Rellenos', 'Salsas', 'Postres', 'Aceites', 'Bebidas'],
         units: ['kg', 'L', 'uds', 'masas'],
         frequencies: ['semanal', 'cada 2 semanas', 'mensual'],
@@ -125,7 +126,26 @@
       });
       if (monthly) db.monthly_consumption.push({ productId: p.id, months: monthly.months, notes: monthly.notes, unitNote: monthly.unitNote || '' });
     }
-    const aliases = { 'shoyu': ['shoyu'], 'salsa-sesamo': ['sesamo', 'salsa sesamo'], 'huevos': ['huevos', 'huevo ramen'], 'karaage': ['karaage'], 'carne-shoronpo': ['carne shoronpo', 'c shoronpo'], 'chashu-pollo': ['chahsu de pollo', 'chashu pollo'], 'tantanmen': ['t frio', 'tantanmen frio'], 'caldo-pollo': ['caldo pollo', 'caldo'] };
+    const operationalProducts = [
+      { id: 'fideo-fino', name: 'Fideo fino', category: 'Fideos', unit: 'raciones' },
+      { id: 'fideo-grueso', name: 'Fideo grueso', category: 'Fideos', unit: 'raciones' },
+      { id: 'pollo-banbanji', name: 'Pollo Banbanji', category: 'Proteínas', unit: 'kg' },
+      { id: 'soboro', name: 'Soboro', category: 'Proteínas', unit: 'kg' },
+      { id: 'comida-personal', name: 'Comida personal', category: 'Otros', unit: 'kg' },
+      { id: 'paitan', name: 'Paitan', category: 'Caldos', unit: 'L' }
+    ];
+    for (const p of operationalProducts) db.master_products.push({ ...p, aliases: [], phases: null, phasesBatch: '', baseMinutes: 0, baseQty: 0, owner: '', validation: 'Revisar', noForecast: false, stock: 0, stockMin: 0, stockMax: 0, coverageDays: 7, batch: 0, notes: 'Añadido desde los archivos operativos reales.' });
+    if (!db.settings.units.includes('raciones')) db.settings.units.push('raciones');
+    if (!db.settings.categories.includes('Otros')) db.settings.categories.push('Otros');
+    const aliases = {
+      'shoyu': ['shoyu'], 'salsa-sesamo': ['sesamo', 'salsa sesamo', 'salsa sesame sauce'],
+      'huevos': ['huevos', 'huevo ramen'], 'karaage': ['karaage'],
+      'carne-shoronpo': ['carne shoronpo', 'c shoronpo'],
+      'chashu-pollo': ['chahsu de pollo', 'chashu pollo'],
+      'tantanmen': ['t frio', 'tantanmen frio'], 'caldo-pollo': ['caldo pollo', 'caldo'],
+      'abura-veggie': ['salsa abura dare veggi'], 'salsa-chashu': ['salsa de chashu'],
+      'especias-rayu': ['especies rayu'], 'te': ['tea']
+    };
     for (const [pid, list] of Object.entries(aliases)) { const p = E.product(db, pid); if (p) p.aliases = list; }
 
     // EJEMPLO: recetas por tanda (deducidas de la hoja PEDIDOS; validar con el escandallo de tSpoonLab).

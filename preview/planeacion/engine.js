@@ -355,7 +355,9 @@
     client: ['restaurante', 'local', 'cliente', 'tienda', 'client', 'customer', 'destino'],
     product: ['producto', 'productos', 'articulo', 'elaborado', 'product', 'item', 'descripcion', 'referencia'],
     unit: ['unidad', 'ud', 'unit', 'medida', 'formato'],
-    qty: ['cantidad', 'cant', 'qty', 'quantity', 'unidades', 'total', 'uds']
+    qty: ['cantidad', 'cant', 'qty', 'quantity', 'unidades', 'total', 'uds'],
+    sent: ['enviado', 'despachado', 'servido', 'sent'],
+    sourceDate: ['fecha', 'fecha envio', 'fecha de envio', 'sent date']
   };
   const FIELD_LABELS = { client: 'Restaurante', product: 'Producto', unit: 'Unidad', qty: 'Cantidad' };
   function detectColumns(header) {
@@ -389,6 +391,8 @@
     if (['u', 'ud', 'uds', 'unidad', 'unidades', 'un'].includes(n)) return 'uds';
     if (['l', 'lt', 'lts', 'litro', 'litros'].includes(n)) return 'L';
     if (['kg', 'kilo', 'kilos', 'kgs'].includes(n)) return 'kg';
+    if (['rac', 'racion', 'raciones'].includes(n)) return 'raciones';
+    if (n === 'lt1kg') return 'L';
     return String(v).trim();
   }
   function parseCsv(text) {
@@ -411,30 +415,50 @@
     const n = normalizeText(name);
     return n ? db.master_products.find((p) => normalizeText(p.name) === n || (p.aliases || []).some((a) => normalizeText(a) === n)) || null : null;
   }
+  function matchClient(db, name) {
+    const raw = String(name || '').trim(), n = normalizeText(raw);
+    if (!n) return '';
+    if (n.includes('sants')) return db.restaurants.find((x) => normalizeText(x) === 'sants') || 'Sants';
+    if (n === 'shoronpo' || n.includes('gracia') || n.includes('rizal')) return db.restaurants.find((x) => normalizeText(x) === 'rizal') || 'Rizal';
+    return db.restaurants.find((x) => normalizeText(x) === n) || raw;
+  }
   function reviewImport(db, matrix, date) {
-    const out = { columns: null, rows: [], valid: [], invalid: [], duplicates: [], previousImport: null, dayAlreadyLoaded: false };
+    const out = { columns: null, rows: [], valid: [], invalid: [], duplicates: [], ignored: [], previousImport: null, dayAlreadyLoaded: false };
     if (!matrix.length) return { ...out, error: 'El archivo está vacío.' };
-    out.columns = detectColumns(matrix[0]);
+    const headerIndex = matrix.findIndex((row) => detectColumns(row).missing.length === 0);
+    if (headerIndex < 0) return { ...out, error: 'No encontramos una fila con las columnas Restaurante/Cliente, Producto/Descripción y Cantidad.' };
+    out.columns = detectColumns(matrix[headerIndex]);
+    out.columns.headerRow = headerIndex + 1;
     if (out.columns.missing.length) return { ...out, error: 'No encontramos la columna ' + out.columns.missing.join(' ni la columna ') + '. La primera fila debe tener los títulos (Restaurante, Producto, Unidad, Cantidad).' };
     const { map } = out.columns, seen = new Map();
-    matrix.slice(1).forEach((cells, i) => {
-      const line = i + 2, p = matchProduct(db, cells[map.product]), qty = parseQuantity(cells[map.qty]);
+    matrix.slice(headerIndex + 1).forEach((cells, i) => {
+      const line = headerIndex + i + 2, p = matchProduct(db, cells[map.product]), qty = parseQuantity(cells[map.qty]);
       const clientRaw = String(cells[map.client] ?? '').trim();
-      const client = db.restaurants.find((c) => normalizeText(c) === normalizeText(clientRaw)) || clientRaw;
+      const client = matchClient(db, clientRaw);
       const unit = normalizeUnit(map.unit !== undefined ? cells[map.unit] : '') || (p ? p.unit : '');
-      const row = { line, client, productRaw: String(cells[map.product] ?? '').trim(), productId: p ? p.id : null, productName: p ? p.name : String(cells[map.product] ?? '').trim(), unit, qtyRaw: String(cells[map.qty] ?? ''), qty, state: 'ok', problem: '' };
-      if (!clientRaw) { row.state = 'invalid'; row.problem = 'Falta el restaurante.'; }
+      const row = { line, client, sourceDate: map.sourceDate === undefined ? '' : String(cells[map.sourceDate] ?? '').trim(), productRaw: String(cells[map.product] ?? '').trim(), productId: p ? p.id : null, productName: p ? p.name : String(cells[map.product] ?? '').trim(), unit, qtyRaw: String(cells[map.qty] ?? ''), qty, state: 'ok', problem: '' };
+      const sent = map.sent === undefined ? '' : normalizeText(cells[map.sent]);
+      if (map.sent !== undefined && !['si', 'yes', 'true', '1'].includes(sent)) { row.state = 'ignored'; row.problem = 'La línea figura como no enviada.'; }
+      else if (!clientRaw) { row.state = 'invalid'; row.problem = 'Falta el restaurante.'; }
       else if (!row.productRaw) { row.state = 'invalid'; row.problem = 'Falta el producto.'; }
       else if (!p) { row.state = 'invalid'; row.problem = 'El producto no existe en el Maestro. Revisá el nombre o añadilo primero.'; }
       else if (Number.isNaN(qty)) { row.state = 'invalid'; row.problem = 'La cantidad no es un número (' + (row.qtyRaw || 'vacía') + ').'; }
       else if (qty <= 0) { row.state = 'invalid'; row.problem = 'La cantidad debe ser mayor que cero.'; }
       else if (unit !== p.unit) { row.state = 'invalid'; row.problem = 'La unidad "' + unit + '" no coincide con la del elaborado (' + p.unit + ').'; }
-      if (row.state === 'ok') { const k = normalizeText(client) + '|' + p.id; if (seen.has(k)) { row.state = 'duplicate'; row.problem = 'Repite restaurante y producto de la fila ' + seen.get(k) + '. No se importa para no contar dos veces.'; } else seen.set(k, line); }
+      if (row.state === 'ok') {
+        const k = normalizeText(client) + '|' + p.id + '|' + unit;
+        if (seen.has(k)) {
+          const first = seen.get(k);
+          first.qty = round(first.qty + qty, 4);
+          row.state = 'duplicate'; row.problem = 'Lote sumado a la fila ' + first.line + '.';
+        } else seen.set(k, row);
+      }
       out.rows.push(row);
     });
     out.valid = out.rows.filter((r) => r.state === 'ok');
     out.invalid = out.rows.filter((r) => r.state === 'invalid');
     out.duplicates = out.rows.filter((r) => r.state === 'duplicate');
+    out.ignored = out.rows.filter((r) => r.state === 'ignored');
     out.previousImport = db.daily_sales_imports.find((x) => x.date === date) || null;
     out.dayAlreadyLoaded = Boolean(out.previousImport);
     return out;
@@ -477,7 +501,7 @@
     product, material, supplier, person, task, recipeOf, taskTitle, qtyLabel, productSupplierIds, productAvailability, productIssues, phaseTotals,
     taskMaterials, taskSupplierIds, taskBlocks, scaledMinutes, qtyWarning, isParallel, worksOn, peopleOn, shiftMinutes, capacityOf, isWorkday, sortTasks, tasksOn, tasksInRange, weekTasks, taskPeople,
     scheduleDay, dayProgress, applyTemplate, salesRows, warehouseMovements, warehouseStock, reservedQty, dailyConsumption, plannedQty, coverage, supplierOrders, compare, monthlyCompare,
-    detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, reviewImport,
+    detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, matchClient, reviewImport,
     taskIncidents, dayIncidents, closureSummary, closureChecks, nextWorkday
   };
 })(typeof window !== 'undefined' ? window : globalThis);
