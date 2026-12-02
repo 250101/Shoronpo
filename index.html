@@ -81,16 +81,36 @@
 <main class="module-home" id="moduleHome" aria-label="Inicio de Shoronpo" hidden>
   <div class="module-home-content">
     <button class="module-logo" id="moduleLogo" type="button" aria-label="Shoronpo: elegir módulo" aria-expanded="false" aria-controls="moduleChoices">
+      <svg class="module-logo-words" viewBox="0 0 500 500" aria-hidden="true" focusable="false">
+        <defs>
+          <path id="shoronpoArc" d="M104 390 A205 205 0 0 1 104 110"></path>
+          <path id="japaneseArc" d="M150 112 A175 175 0 0 1 350 112"></path>
+        </defs>
+        <circle cx="250" cy="250" r="207"></circle>
+        <text class="module-brand-name"><textPath href="#shoronpoArc" startOffset="50%" text-anchor="middle">SHORONPO</textPath></text>
+        <text class="module-brand-japanese"><textPath href="#japaneseArc" startOffset="50%" text-anchor="middle">小籠包</textPath></text>
+      </svg>
       <span class="module-logo-float" aria-hidden="true">
         <span class="module-logo-tilt">
-          <span class="module-logo-depth"></span>
-          <span class="module-logo-face"><img src="module-logo.jpg" alt="" width="204" height="188"></span>
+          <span class="module-logo-orbit"></span>
+          <span class="module-logo-face"><img src="module-mascot-3d-v6.png" alt="" width="1224" height="1224"></span>
         </span>
       </span>
     </button>
     <nav class="module-choices" id="moduleChoices" aria-label="Módulos" hidden>
+      <svg class="module-choice-ring" viewBox="0 0 500 500" aria-hidden="true" focusable="false">
+        <defs>
+          <path id="inventoryArc" d="M370 105 A205 205 0 0 1 435 235"></path>
+          <path id="productionArc" d="M435 255 A205 205 0 0 1 370 395"></path>
+          <path id="statisticsArc" d="M150 404 A176 176 0 0 0 350 404"></path>
+        </defs>
+        <text class="module-ring-inventory"><textPath href="#inventoryArc" startOffset="50%" text-anchor="middle">INVENTARIO</textPath></text>
+        <text class="module-ring-production"><textPath href="#productionArc" startOffset="50%" text-anchor="middle">PRODUCCIÓN</textPath></text>
+        <text class="module-ring-statistics"><textPath href="#statisticsArc" startOffset="50%" text-anchor="middle">ESTADÍSTICAS</textPath></text>
+      </svg>
       <a href="?modulo=inventario" id="inventoryLink" hidden>Inventario</a>
       <a href="preview/planeacion/" id="productionLink" hidden>Producción</a>
+      <button class="module-choice-disabled" type="button" disabled aria-disabled="true">Estadísticas</button>
       <p id="moduleNoAccess" hidden>Tu cuenta todavía no tiene módulos asignados.</p>
     </nav>
   </div>

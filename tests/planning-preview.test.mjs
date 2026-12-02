@@ -52,10 +52,19 @@ test('planning persists in Supabase without browser storage or administrative se
 
 test('production module is linked from the authenticated application',async()=>{
   const publicIndex=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const moduleHome=await readFile(new URL('../module-home.js',import.meta.url),'utf8');
   assert.match(publicIndex,/aria-controls="moduleChoices"/);
   assert.match(publicIndex,/href="\?modulo=inventario"/);
   assert.match(publicIndex,/href="preview\/planeacion\/"/);
   assert.match(publicIndex,/Producción/);
+  assert.match(publicIndex,/module-mascot-3d-v6\.png/);
+  assert.match(publicIndex,/class="module-ring-inventory"/);
+  assert.match(publicIndex,/class="module-ring-production"/);
+  assert.match(publicIndex,/class="module-choice-disabled"[^>]*disabled/);
+  assert.match(moduleHome,/Math\.cos\(phase \* 2 \* Math\.PI \/ 7000\)/);
+  assert.match(moduleHome,/prefers-reduced-motion: reduce/);
+  assert.match(moduleHome,/requestAnimationFrame\(tick\)/);
+  assert.match(moduleHome,/event\.pointerType !== 'mouse'/);
 });
 
 test('planning workspace migration enforces RLS, atomic writes and optimistic versioning',async()=>{

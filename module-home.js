@@ -7,7 +7,6 @@
   const pause = document.getElementById('modulePause');
   const bob = logo.querySelector('.module-logo-float');
   const tilt = logo.querySelector('.module-logo-tilt');
-  const depth = logo.querySelector('.module-logo-depth');
   const image = logo.querySelector('img');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fine = window.matchMedia('(any-pointer: fine)');
@@ -18,12 +17,7 @@
   let frame = null;
   let phase = 0;
   let previousTime = null;
-
-  for (let layer = 1; layer <= 12; layer++) {
-    const slice = document.createElement('i');
-    slice.style.setProperty('--depth', `-${layer * 1.8}px`);
-    depth.append(slice);
-  }
+  let homeRect = null;
 
   function draw() {
     const y = -8 * (1 - Math.cos(phase * 2 * Math.PI / 7000));
@@ -58,6 +52,10 @@
     visible = entry.isIntersecting;
     syncMotion();
   }).observe(home);
+  const resizeObserver = new ResizeObserver(() => {
+    homeRect = home.getBoundingClientRect();
+  });
+  resizeObserver.observe(home);
   document.addEventListener('visibilitychange', syncMotion);
   reduced.addEventListener('change', syncMotion);
   Promise.allSettled([image.decode(), document.fonts.ready]).then(() => {
@@ -67,7 +65,7 @@
 
   home.addEventListener('pointermove', (event) => {
     if (frame === null || !fine.matches || event.pointerType !== 'mouse') return;
-    const rect = home.getBoundingClientRect();
+    const rect = homeRect || home.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width - .5;
     const y = (event.clientY - rect.top) / rect.height - .5;
     tilt.style.setProperty('--logo-rx', `${-y * 8}deg`);
@@ -78,6 +76,7 @@
 
   function setExpanded(expanded) {
     choices.hidden = !expanded;
+    home.classList.toggle('is-expanded', expanded);
     logo.setAttribute('aria-expanded', String(expanded));
   }
   logo.addEventListener('click', () => setExpanded(choices.hidden));
