@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <link rel="icon" type="image/png" href="favicon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Shoronpo · Inventario</title>
+<title>Shoronpo</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js"></script>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="module-home.css">
 </head>
 <body>
 
@@ -70,12 +71,34 @@
     <button class="conn-btn" data-action="retry-connection" id="btnReconectar" style="display:none">↺ Reconectar</button>
     <div class="auth-user" id="authUser">
       <span id="authIdentity"></span><span class="auth-role" id="authRole"></span>
-      <a class="conn-btn module-link" id="productionLink" href="preview/planeacion/" hidden>Producción</a>
+      <a class="conn-btn module-link" id="homeLink" href="./" hidden>Inicio</a>
       <button class="conn-btn" data-action="show-password-reset">Cambiar contraseña</button>
       <button class="conn-btn" data-action="logout">Salir</button>
     </div>
   </div>
 </div>
+
+<main class="module-home" id="moduleHome" aria-label="Inicio de Shoronpo" hidden>
+  <div class="module-home-content">
+    <button class="module-logo" id="moduleLogo" type="button" aria-label="Shoronpo: elegir módulo" aria-expanded="false" aria-controls="moduleChoices">
+      <span class="module-logo-float" aria-hidden="true">
+        <span class="module-logo-tilt">
+          <span class="module-logo-depth"></span>
+          <span class="module-logo-face"><img src="module-logo.jpg" alt="" width="204" height="188"></span>
+        </span>
+      </span>
+    </button>
+    <nav class="module-choices" id="moduleChoices" aria-label="Módulos" hidden>
+      <a href="?modulo=inventario" id="inventoryLink" hidden>Inventario</a>
+      <a href="preview/planeacion/" id="productionLink" hidden>Producción</a>
+      <p id="moduleNoAccess" hidden>Tu cuenta todavía no tiene módulos asignados.</p>
+    </nav>
+  </div>
+  <div class="module-motion" id="moduleMotion" hidden>
+    <button id="modulePause" type="button">Pausar animación</button>
+    <button id="moduleReplay" type="button">Reiniciar</button>
+  </div>
+</main>
 
 <!-- Nav (se muestra al cargar datos) -->
 <div class="nav" id="mainNav">
@@ -394,6 +417,7 @@
 </div>
 
 <script src="runtime-config.js?v=20260929-1"></script>
+<script src="module-home.js" defer></script>
 <script src="app.js?v=20260929-1" defer></script>
 </body>
 </html>

@@ -430,6 +430,37 @@
     const n = normalizeText(name);
     return n ? db.master_products.find((p) => normalizeText(p.name) === n || (p.aliases || []).some((a) => normalizeText(a) === n)) || null : null;
   }
+  function reviewWarehouseImport(db, matrix) {
+    const required = ['producto', 'total', 'unidad'];
+    const headers = matrix.map((row) => row.map(normalizeText));
+    const headerIndex = headers.findIndex((row) => required.every((name) => row.includes(name)));
+    if (headerIndex < 0) return { error: 'El Excel debe incluir las columnas Producto, Total y Unidad.' };
+    const [nameCol, totalCol, unitCol] = required.map((name) => headers[headerIndex].indexOf(name));
+    const rows = [];
+    const byProduct = new Map();
+    for (let i = headerIndex + 1; i < matrix.length; i++) {
+      const cells = matrix[i];
+      const name = String(cells[nameCol] ?? '').trim();
+      if (!name && [cells[totalCol], cells[unitCol]].every((cell) => String(cell ?? '').trim() === '')) continue;
+      const p = matchProduct(db, name);
+      const unit = normalizeUnit(cells[unitCol]);
+      const qty = parseQuantity(cells[totalCol]);
+      const row = { line: i + 1, name: p?.name || name, productId: p?.id, qty, unit, problem: '' };
+      if (!p) row.problem = name ? 'Producto desconocido.' : 'Falta el nombre del producto.';
+      else if (!unit || unit !== p.unit) row.problem = 'La unidad del Maestro es ' + p.unit + '.';
+      else if (!Number.isFinite(qty) || qty < 0) row.problem = 'El total debe ser un número mayor o igual a cero.';
+      if (p) {
+        const previous = byProduct.get(p.id);
+        if (previous) row.problem = previous.problem = 'El producto aparece más de una vez. Dejá un único total.';
+        else byProduct.set(p.id, row);
+        row.current = warehouseStock(db, p.id);
+        row.delta = round(qty - row.current, 4);
+      }
+      rows.push(row);
+    }
+    if (!rows.length) return { error: 'La hoja tiene encabezados, pero no contiene saldos de almacén.' };
+    return { rows, valid: rows.filter((row) => !row.problem) };
+  }
   function matchClient(db, name) {
     const raw = String(name || '').trim(), n = normalizeText(raw);
     if (!n) return '';
@@ -517,7 +548,7 @@
     product, material, supplier, person, task, recipeOf, taskTitle, qtyLabel, productSupplierIds, productAvailability, productIssues, phaseTotals,
     taskMaterials, taskSupplierIds, taskBlocks, scaledMinutes, qtyWarning, isParallel, worksOn, peopleOn, shiftMinutes, capacityOf, isWorkday, sortTasks, tasksOn, tasksInRange, weekTasks, taskPeople,
     scheduleDay, dayProgress, applyTemplate, salesRows, warehouseMovements, warehouseStock, reservedQty, dailyConsumption, plannedQty, coverage, supplierOrders, compare, monthlyCompare,
-    detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, matchClient, reviewImport, applyMasterUnits, usesMasterUnit,
+    detectColumns, parseQuantity, parseQtyText, normalizeUnit, parseCsv, matchProduct, matchClient, reviewImport, reviewWarehouseImport, applyMasterUnits, usesMasterUnit,
     taskIncidents, dayIncidents, closureSummary, closureChecks, nextWorkday
   };
 })(typeof window !== 'undefined' ? window : globalThis);

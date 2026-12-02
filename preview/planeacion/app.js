@@ -25,6 +25,7 @@
     cmp: { mode: 'sameDay', date: lastOrderDate(), customUnit: 'day', customA: '2026-11-09', customB: '2026-11-16', filters: { client: '', category: '' } },
     monthly: { a: 'noviembre', b: 'septiembre', category: '' },
     importState: { date: TODAY, fileName: '', matrix: null, review: null, tab: 'all', replace: false, done: null, error: '' },
+    warehouseImport: null,
     ordersSupplier: '', ordersOnlyIssues: false,
     mTab: 'elaborados', mOpen: new Set(), mf: { search: '', category: '', frequency: '', validation: '', onlyAlerts: false }, tplSel: 'INVIERNO_A',
     incF: { search: '', status: '', severity: '', type: '', from: '', to: '' },
@@ -116,6 +117,8 @@
 
   function useDatabase(nextDb) {
     db = nextDb;
+    ui.warehouseImport = null;
+    byId('warehouseFile').value = '';
     TODAY = db.settings.today;
     ui.week = E.mondayOf(TODAY);
     ui.day = TODAY;
@@ -1056,7 +1059,83 @@
   const mIn = (entity, row, f, type = 'text', extra = '') => `<input type="${type}" value="${esc(row[f] ?? '')}" data-mchange="${entity}:${f}" data-id="${row.id}" ${extra} aria-label="${esc(f)}">`;
   const mSel = (entity, row, f, list, empty) => `<select data-mchange="${entity}:${f}" data-id="${row.id}" aria-label="${esc(f)}">${opts(list, row[f], empty)}</select>`;
 
+  const warehouseNumber = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 4 });
+
+  async function readWarehouseFile(file) {
+    if (!file || !ui.warehouseImport) return;
+    const request = { fileName: file.name, loading: true };
+    ui.warehouseImport = request;
+    renderWarehouseImport();
+    try {
+      if (!/\.xlsx?$/i.test(file.name)) throw new Error('Elegí un archivo .xlsx o .xls.');
+      if (!window.XLSX) throw new Error('El lector de Excel no está disponible. Recargá Producción y volvé a intentar.');
+      const book = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      for (const sheet of book.SheetNames) {
+        const matrix = window.XLSX.utils.sheet_to_json(book.Sheets[sheet], { header: 1, raw: true, defval: '' });
+        if (!E.reviewWarehouseImport(db, matrix).error) {
+          request.matrix = matrix;
+          break;
+        }
+      }
+      if (!request.matrix) throw new Error('No encontré una hoja con las columnas Producto, Total y Unidad y filas de almacén.');
+    } catch (error) {
+      request.error = error instanceof Error ? error.message : 'No se pudo leer el Excel.';
+    } finally {
+      request.loading = false;
+      if (ui.warehouseImport === request) renderWarehouseImport();
+    }
+  }
+
+  function renderWarehouseImport() {
+    const canImport = ui.mTab === 'elaborados' && persistence?.canWrite;
+    const state = ui.warehouseImport;
+    const button = byId('warehouseImportOpen');
+    button.hidden = !canImport;
+    button.setAttribute('aria-expanded', String(Boolean(canImport && state)));
+    byId('warehouseImportPanel').hidden = !canImport || !state;
+    const box = byId('warehouseImportReview');
+    if (!canImport || !state) { box.innerHTML = ''; return; }
+    if (state.error) { box.innerHTML = `<p class="alert danger">${esc(state.error)}</p>`; return; }
+    if (state.loading) { box.textContent = 'Leyendo el archivo…'; return; }
+    if (state.done) { box.textContent = state.done; return; }
+    if (!state.matrix) { box.innerHTML = ''; return; }
+    const review = E.reviewWarehouseImport(db, state.matrix);
+    if (review.error) { box.textContent = review.error; return; }
+    const changed = review.valid.filter((row) => row.delta !== 0).length;
+    const issues = review.rows.length - review.valid.length;
+    box.innerHTML = `<p><b>${esc(state.fileName)}</b> · ${changed} saldos para actualizar${issues ? ` · ${issues} filas con problemas` : ''}</p>
+      <div class="row-list">${review.rows.map((row) => `<div class="import-row ${row.problem ? 'invalid' : ''}"><span class="line-no">Fila ${row.line}</span><b>${esc(row.name || 'Sin producto')}</b><span>${Number.isFinite(row.qty) ? warehouseNumber.format(row.qty) : '—'} ${esc(row.unit)}</span><span class="row-state">${row.problem ? esc(row.problem) : `Saldo anterior: ${warehouseNumber.format(row.current)} ${esc(row.unit)}`}</span></div>`).join('')}</div>
+      ${changed ? `<button class="primary" type="button" data-action="warehouse-import-apply">${issues ? 'Aplicar filas válidas' : 'Aplicar saldos'}</button>` : '<p>No hay saldos válidos con cambios.</p>'}`;
+  }
+
+  async function applyWarehouseImport() {
+    const state = ui.warehouseImport;
+    if (!state?.matrix || !persistence?.canWrite) return;
+    const review = E.reviewWarehouseImport(db, state.matrix);
+    const changes = () => E.reviewWarehouseImport(db, state.matrix).valid?.filter((row) => row.delta !== 0) || [];
+    const reviewed = changes();
+    if (!reviewed.length) return;
+    const issues = review.rows.length - review.valid.length;
+    if (!(await confirmBox({ title: 'Actualizar almacén', message: `<p>Se ajustará el saldo actual de ${reviewed.length} productos al Total del Excel. ${issues ? `Las ${issues} filas con problemas quedan sin aplicar. ` : ''}Verificá que el archivo corresponda al conteo actual.</p>`, confirmLabel: 'Aplicar saldos' }))) return;
+    if (ui.warehouseImport !== state || JSON.stringify(reviewed) !== JSON.stringify(changes())) {
+      toast('El almacén cambió. Revisá los nuevos saldos antes de confirmar.');
+      renderWarehouseImport();
+      return;
+    }
+    mutate('Almacén actualizado', () => {
+      const importId = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      db.warehouse_movements ||= [];
+      for (const row of reviewed) {
+        db.warehouse_movements.push({ id: importId + ':' + row.productId, referenceId: importId, date: TODAY, productId: row.productId, unit: row.unit, qty: row.delta, type: 'stock_count', countedQty: row.qty, previousQty: row.current, sourceFile: state.fileName, createdAt });
+      }
+      ui.warehouseImport = { done: `${reviewed.length} saldos actualizados. Consultá el indicador de guardado para confirmar que quedaron en Shoronpo.` };
+      byId('warehouseFile').value = '';
+    });
+  }
+
   function renderMaster() {
+    renderWarehouseImport();
     const prods = db.master_products;
     const incomplete = prods.filter((p) => E.productIssues(db, p).some((i) => !/validar|revisar|receta/i.test(i)));
     const noRecipe = prods.filter((p) => !E.recipeOf(db, p.id).length);
@@ -1106,7 +1185,7 @@
       <dl class="specs">
         <div><dt>Tiempo de referencia</dt><dd>${hm(p.baseMinutes)}${p.baseQty ? ' / ' + fmt(p.baseQty) + ' ' + esc(p.unit) : ''}</dd></div>
         <div><dt>En paralelo</dt><dd>${p.parallel ? 'Sí' : 'No'}</dd></div>
-        <div><dt>Stock / mín. / máx.</dt><dd>${fmt(p.stock)} / ${fmt(p.stockMin)} / ${fmt(p.stockMax)} ${esc(p.unit)}</dd></div>
+        <div><dt>Stock actual / mín. / máx.</dt><dd>${warehouseNumber.format(E.warehouseStock(db, p.id))} / ${fmt(p.stockMin)} / ${fmt(p.stockMax)} ${esc(p.unit)}</dd></div>
         <div><dt>Cobertura</dt><dd>${p.coverageDays} días</dd></div>
         <div><dt>Caduca fresco</dt><dd>${esc(p.shelfFresh || '—')}</dd></div>
         <div><dt>Congelado</dt><dd>${esc(p.shelfFrozen || '—')}</dd></div>
@@ -1126,7 +1205,7 @@
           <label><span>Cobertura (días)</span>${mIn('product', p, 'coverageDays', 'number', 'min="1"')}</label>
           <label><span>Stock mínimo</span>${mIn('product', p, 'stockMin', 'number', 'min="0" step="any"')}</label>
           <label><span>Stock máximo</span>${mIn('product', p, 'stockMax', 'number', 'min="0" step="any"')}</label>
-          <label><span>Stock actual (ejemplo)</span>${mIn('product', p, 'stock', 'number', 'min="0" step="any"')}</label>
+          <label><span>Saldo base manual</span>${mIn('product', p, 'stock', 'number', 'min="0" step="any"')}</label>
           <label><span>Tiempo de referencia (h:mm)</span><input type="text" value="${hm(p.baseMinutes)}" data-mchange="product:baseMinutes" data-id="${p.id}"></label>
           <label><span>En paralelo</span><select data-mchange="product:parallel" data-id="${p.id}">${opts([{ value: 'no', label: 'No: ocupa a la persona' }, { value: 'si', label: 'Sí: olla, máquina' }], p.parallel ? 'si' : 'no')}</select></label>
           <label><span>Responsable habitual</span>${mSel('product', p, 'owner', peopleOptions(), 'Sin asignar')}</label>
@@ -1359,6 +1438,13 @@
     'import-tab': (el) => { ui.importState.tab = el.dataset.tab; renderImport(); },
     'import-reset': () => { Object.assign(ui.importState, { review: null, matrix: null, fileName: '', done: null, error: '', replace: false }); byId('salesFile').value = ''; renderImport(); },
     'import-confirm': confirmImport,
+    'warehouse-import-open': () => {
+      ui.warehouseImport = ui.warehouseImport ? null : {};
+      byId('warehouseFile').value = '';
+      renderWarehouseImport();
+      if (ui.warehouseImport) byId('warehouseFile').focus();
+    },
+    'warehouse-import-apply': applyWarehouseImport,
     'dispatch-order': (el) => dispatchOrder(el.dataset.id),
     'order-text': (el) => {
       const g = weekOrders(ui.week).find((x) => x.supplier.id === el.dataset.id);
@@ -1495,6 +1581,7 @@
     });
     byId('importDate').addEventListener('change', (e) => { ui.importState.date = e.target.value || TODAY; ui.importState.done = null; ui.importState.replace = false; if (ui.importState.matrix) ui.importState.review = E.reviewImport(db, ui.importState.matrix, ui.importState.date); renderImport(); });
     byId('salesFile').addEventListener('change', (e) => readFile(e.target.files[0]));
+    byId('warehouseFile').addEventListener('change', (e) => readWarehouseFile(e.target.files[0]));
     const zone = byId('dropZone');
     ['dragenter', 'dragover'].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add('drag'); }));
     ['dragleave', 'drop'].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.remove('drag'); }));

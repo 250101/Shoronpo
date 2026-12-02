@@ -378,6 +378,8 @@ input:focus,select:focus,textarea:focus{outline:3px solid #d5e7fe;border-color:v
 .count-box.ok strong{color:var(--green)}.count-box.bad strong{color:var(--red)}.count-box.warn strong{color:var(--amber)}
 .count-box.active{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-soft)}
 .row-list{display:grid;gap:5px;max-height:380px;overflow-y:auto}
+#warehouseImportOpen,#warehouseImportPanel{margin-bottom:16px}
+#warehouseImportReview .primary{margin-top:12px}
 .import-row{display:grid;grid-template-columns:60px minmax(0,1.2fr) 100px minmax(0,1.6fr);gap:10px;align-items:center;padding:8px 10px;border-radius:9px;background:#f8fafc;border:1px solid var(--line);font-size:14px}
 .import-row small{display:block;color:var(--muted)}
 .import-row.invalid{background:var(--red-soft);border-color:#f2c6cb}

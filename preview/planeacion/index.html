@@ -26,7 +26,7 @@
   </div>
   <a class="skip-link" href="#main">Saltar al contenido</a>
   <header class="topbar">
-    <a class="brand brand-link" href="../../" title="Volver a Inventario"><strong>Shoronpo</strong><span aria-hidden="true"></span><small>Producción</small></a>
+    <a class="brand brand-link" href="../../" title="Volver al inicio de Shoronpo"><strong>Shoronpo</strong><span aria-hidden="true"></span><small>Producción</small></a>
     <nav class="main-nav" aria-label="Secciones">
       <button type="button" data-go="consumo"><span class="nav-num">1</span>Consumo</button>
       <button type="button" class="active" data-go="plan"><span class="nav-num">2</span>Plan semanal<i class="nav-badge" id="navPlan"></i></button>
@@ -136,6 +136,13 @@
         <label class="check-field"><input id="masterOnlyAlerts" type="checkbox"> Solo con alertas</label>
         <button type="button" class="primary" id="masterAdd" data-action="master-add">Añadir</button>
       </div>
+      <button type="button" class="secondary" id="warehouseImportOpen" data-action="warehouse-import-open" aria-controls="warehouseImportPanel" aria-expanded="false" hidden>Importar almacén desde Excel</button>
+      <section id="warehouseImportPanel" class="card" hidden>
+        <h2>Importar almacén desde Excel</h2>
+        <p>Elegí una foto del stock actual. Se usará la columna Total como saldo de cada producto del archivo.</p>
+        <label class="field"><span>Archivo de almacén</span><input id="warehouseFile" type="file" accept=".xlsx,.xls"></label>
+        <div id="warehouseImportReview" aria-live="polite"></div>
+      </section>
       <div id="masterBody"></div>
     </section>
 

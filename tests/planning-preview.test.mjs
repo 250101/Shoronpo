@@ -52,6 +52,8 @@ test('planning persists in Supabase without browser storage or administrative se
 
 test('production module is linked from the authenticated application',async()=>{
   const publicIndex=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  assert.match(publicIndex,/aria-controls="moduleChoices"/);
+  assert.match(publicIndex,/href="\?modulo=inventario"/);
   assert.match(publicIndex,/href="preview\/planeacion\/"/);
   assert.match(publicIndex,/Producción/);
 });
@@ -290,6 +292,32 @@ test('master unit change preserves liter history and keeps it out of kg balances
   assert.equal(E.warehouseStock(db,p.id),5);
   const review=E.reviewImport(db,[['Cliente','Producto','Unidad','Cantidad'],['Sants','Aceite','L',2]],'2026-12-01');
   assert.equal(review.invalid.length,1);
+});
+
+test('warehouse Excel review uses Total and adjusts existing signed movements only once',async()=>{
+  const {E,db}=await load();
+  E.product(db,'caldo-pollo').stock=100;
+  db.warehouse_movements=[{productId:'caldo-pollo',unit:'L',qty:-20}];
+  const matrix=[
+    ['Elaborados'],[],['Producto','Inventario','Entradas','Total','Unidad'],
+    ['Caldo de pollo',52.25,200,252.25,'Lt'],
+    ['Huevos Ramen',10,0,0,'Uni'],
+    ['Aceite de Rayu',0,0,3,'L'],
+    ['Fideo fino',0,0,4,'Rac'],
+    ['Fideo fino',0,0,5,'Rac'],
+    ['Fideo grueso',0,0,'','Rac'],
+    ['Producto desconocido',0,0,8,'Kg']
+  ];
+  const review=E.reviewWarehouseImport(db,matrix);
+  assert.equal(review.rows.length,7);
+  assert.equal(review.valid.length,2);
+  assert.equal(review.valid[0].line,4);
+  assert.equal(review.valid[0].delta,172.25);
+  assert.equal(review.valid[1].qty,0);
+  for(const row of review.valid) db.warehouse_movements.push({productId:row.productId,unit:row.unit,qty:row.delta});
+  assert.equal(E.warehouseStock(db,'caldo-pollo'),252.25);
+  assert.ok(E.reviewWarehouseImport(db,matrix).valid.every(row=>row.delta===0));
+  assert.ok(E.reviewWarehouseImport(db,[['Producto','Cantidad','Unidad']]).error);
 });
 
 test('Rayu and both Abura variants use the confirmed kg unit',async()=>{

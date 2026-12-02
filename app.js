@@ -1556,6 +1556,7 @@ function canReconcile(){return hasRole('ADMINISTRADOR','OBRADOR');}
 
 function applyRoleUi(){
   const mayView=canViewInventory(),mayWrite=canManageInventory();
+  document.getElementById('inventoryLink').hidden=!mayView;
   document.getElementById('productionLink').hidden=!hasRole('ADMINISTRADOR','DIRECCION','OBRADOR');
   document.querySelectorAll('[data-write-action]').forEach(el=>el.style.display=mayWrite?'':'none');
   document.querySelectorAll('#mainNav .nav-tab').forEach(el=>el.style.display=mayView?'':'none');
@@ -1807,7 +1808,12 @@ async function activateSession(session){
   document.getElementById('authUser').classList.add('show');
   document.getElementById('authGate').classList.add('hidden');
   applyRoleUi();
-  await testConnection();
+  const inventoryRequested = new URLSearchParams(location.search).get('modulo') === 'inventario';
+  document.getElementById('homeLink').hidden = !inventoryRequested;
+  document.getElementById('moduleNoAccess').hidden = canViewInventory();
+  document.body.classList.toggle('show-module-home', !inventoryRequested);
+  window.ShoronpoHome.setActive(!inventoryRequested);
+  if(inventoryRequested) await testConnection();
   return true;
 }
 
@@ -1877,6 +1883,8 @@ supabaseClient.auth.onAuthStateChange((event,session)=>{
 
 async function logout(){
   await supabaseClient.auth.signOut();authenticatedUser=null;
+  window.ShoronpoHome.setActive(false);
+  document.body.classList.remove('show-module-home');
   document.getElementById('authUser').classList.remove('show');
   document.getElementById('authGate').classList.remove('hidden');
 }
